@@ -97,8 +97,8 @@ available image. Existing authored anchors remain authoritative. Uploading a
 gallery invalidates its generated mapping, not images already referenced by
 the text. See [EPUB image preservation](audits/epub-image-placement.md).
 
-Each chapter retains its illustrations and complete text in one XHTML document;
-the renderer does not generate a surplus chapter-opening document. Typography
+Each chapter opening illustration occupies its own image-only XHTML document,
+followed immediately by the chapter title and complete text document. Typography
 continues to use the principal EPUB CSS. PrintBook consumes approved text and
 image assets with its own layout settings, never EPUB CSS.
 

@@ -201,7 +201,7 @@ class EditionRenderer:
             if overrides.get("theme", THEME_NAME) != THEME_NAME:
                 raise ValueError("A per-edition CSS fork is not allowed")
             self.theme.update(overrides)
-        self.theme["illustration_opening_separate_xhtml"] = False
+        self.theme["illustration_opening_separate_xhtml"] = True
         self.warnings: list[str] = []
         self._metadata: dict[str, object] | None = None
 
@@ -680,13 +680,29 @@ class EditionRenderer:
                 chapter_number_html = "" if same_label else f'<p class="chapter-number">{html.escape(unit.number)}</p>'
                 ornament = '<div class="chapter-ornament" aria-hidden="true">◆</div>' if self.theme.get("chapter_ornament_enabled") else ""
                 unit.opening_filename = ""
+                chapter_body = BeautifulSoup(unit.body_html, "html.parser")
+                opening_figures = []
+                for node in list(chapter_body.contents) if self.theme.get("illustration_opening_separate_xhtml") else []:
+                    if isinstance(node, NavigableString) and not str(node).strip():
+                        continue
+                    if not isinstance(node, Tag) or node.name != "figure":
+                        break
+                    node["class"] = list(node.get("class", [])) + ["chapter-opening-illustration"]
+                    opening_figures.append(str(node.extract()))
+                if opening_figures:
+                    unit.opening_filename = unit.filename.replace(".xhtml", "_opening.xhtml")
+                    self._write_xhtml(
+                        text_dir, unit.opening_filename, f"{unit.number} — Illustration", "bodymatter",
+                        f'<section class="illustration-page" id="{html.escape(unit.section_id)}-illustration">'
+                        + "".join(opening_figures) + '</section>',
+                    )
                 content = self._template(
                     "chapter_body.xhtml",
                     section_id=html.escape(unit.section_id),
                     chapter_number_html=chapter_number_html,
                     chapter_title=html.escape(unit.title),
                     ornament_html=ornament,
-                    body_html=unit.body_html,
+                    body_html="".join(str(node) for node in chapter_body.contents),
                 )
                 epub_type = "bodymatter"
             elif unit.kind == "backmatter":
@@ -709,7 +725,7 @@ class EditionRenderer:
             self._write_xhtml(text_dir, unit.filename, unit.title, epub_type, content)
             navigation.append(
                 (
-                    unit.opening_filename or unit.filename,
+                    unit.filename,
                     unit.section_id,
                     unit.number if unit.kind == "chapter" else unit.title,
                 )

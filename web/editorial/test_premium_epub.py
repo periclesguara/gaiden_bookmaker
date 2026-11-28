@@ -349,7 +349,7 @@ class PremiumEpubRendererTests(TestCase):
         self.assertIn("first-paragraph", soup.select_one(".chapter-body p").get("class"))
 
     def test_saved_gallery_image_is_linked_to_its_numbered_chapter(self):
-        chapter = self.result.root / "EPUB/text/chapter_002.xhtml"
+        chapter = self.result.root / "EPUB/text/chapter_002_opening.xhtml"
         self.assertTrue(chapter.exists())
         soup = BeautifulSoup(chapter.read_text(encoding="utf-8"), "xml")
         self.assertEqual(soup.find("img").get("src"), "../images/02.jpg")
@@ -449,16 +449,21 @@ class PremiumEpubRendererTests(TestCase):
             headings.extend(h1.get_text(" ", strip=True) for h1 in soup.find_all("h1"))
         self.assertEqual(len(headings), len(set(headings)))
 
-    def test_illustrated_chapter_keeps_image_and_text_in_one_xhtml(self):
+    def test_illustration_page_precedes_complete_chapter_text(self):
         opening = self.result.root / "EPUB/text/chapter_001_opening.xhtml"
         body = self.result.root / "EPUB/text/chapter_001.xhtml"
-        self.assertFalse(opening.exists())
+        self.assertTrue(opening.exists())
+        image_page = BeautifulSoup(opening.read_text(), "xml")
+        self.assertIsNotNone(image_page.find("img"))
+        self.assertEqual(image_page.body.get_text(strip=True), "")
+        self.assertIsNone(image_page.find("h1"))
         soup = BeautifulSoup(body.read_text(), "xml")
         self.assertEqual(len(soup.find_all("h1")), 1)
-        self.assertIsNotNone(soup.select_one(".chapter-body img"))
+        self.assertIsNone(soup.select_one(".chapter-body img"))
         self.assertIn("The first paragraph opens the story.", soup.get_text())
         self.assertIn("The following paragraph is indented.", soup.get_text())
-        self.assertNotIn("text/chapter_001_opening.xhtml", self.result.spine)
+        index = self.result.spine.index("text/chapter_001_opening.xhtml")
+        self.assertEqual(self.result.spine[index + 1], "text/chapter_001.xhtml")
 
     def test_frontmatter_does_not_repeat_its_heading(self):
         for filename in ("copyright.xhtml", "about_this_edition.xhtml"):
@@ -519,7 +524,7 @@ class PremiumEpubRendererTests(TestCase):
             self.assertEqual(opf.find("contributor").get_text(strip=True), "Example Team")
             self.assertEqual(opf.find("description").get_text(strip=True), "A tested modern edition.")
             saved_image = BeautifulSoup(
-                (result.root / "EPUB/text/chapter_002.xhtml").read_text(encoding="utf-8"),
+                (result.root / "EPUB/text/chapter_002_opening.xhtml").read_text(encoding="utf-8"),
                 "xml",
             ).find("img", src=re.compile("02.jpg"))
             self.assertEqual(saved_image.get("alt"), "A meaningful scene description.")

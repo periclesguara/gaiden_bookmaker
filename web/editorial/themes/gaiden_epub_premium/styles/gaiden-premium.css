@@ -136,3 +136,6 @@ hr { width: 25%; margin: 2em auto; border: 0; border-top: 1px solid currentColor
 .bold { font-weight: bold; }
 .small { font-size: 0.85em; }
 .page-break { break-before: page; page-break-before: always; }
+
+.chapter-opening-illustration { margin: 0 auto; padding: 1em 0; break-after: page; page-break-after: always; }
+.chapter-opening-illustration img { display: block; width: auto; height: auto; max-width: 100%; max-height: 80vh; object-fit: contain; margin: 0 auto; }
