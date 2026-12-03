@@ -1,5 +1,7 @@
 # Gaiden — Copyright & Compliance Engine
 
+**[Full English version — read the complete specification in English](COPYRIGHT_COMPLIANCE_US_EN.md)**
+
 **RinoBooks | GCE-US-001 | Version 1.0 | 2026-12-03**  
 **Status: formal implementation specification / Especificação para implementação.**  
 This document establishes mandatory release requirements. It is not evidence that the software controls have already been deployed or tested.
