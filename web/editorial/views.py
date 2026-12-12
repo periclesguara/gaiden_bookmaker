@@ -4,85 +4,20 @@ from django.template.loader import render_to_string
 from django.views.decorators.http import require_POST
 from pathlib import Path
 from django.utils import timezone
+from django.http import JsonResponse, Http404
+from django.db import transaction
+from gaiden.frontmatter_templates import normalize, COPY
 
 from editorial.models import Edition as EditorialEdition
 from gaiden_portal.forms import EditionForm
 from gaiden_portal.utils import (
-    country_for_language,
-    get_frontispiece_template_for_edition,
     get_section_template_for_language,
 )
-from pipeline.models import BookEditionTemplate, LANGUAGE_DEFAULT_TEMPLATES, PROJECT_ROOT
+from pipeline.models import BookEditionTemplate, PROJECT_ROOT
 from pipeline.services import utils
-from editorial.frontmatter import build_frontmatter_files
+from editorial.frontmatter import build_frontmatter_files, edition_pages, template_for, template_defaults
 from editorial import kdp_mode
 from .forms import FrontmatterTemplateForm
-
-
-BOOK_LANGUAGE_DEFAULTS = {
-    "book01_the_adventures_of_sherlock_holmes": {
-        "en": {
-            "title": "The Adventures of Sherlock Holmes",
-            "subtitle": "Modern English Edition",
-            "author_name": "Arthur Conan Doyle",
-            "adapter_name": "Hans Herman Ironside",
-        },
-        "de": {
-            "title": "Die Abenteuer des Sherlock Holmes",
-            "subtitle": "Moderne deutsche Ausgabe",
-            "author_name": "Arthur Conan Doyle",
-            "adapter_name": "Hans Herman Ironside",
-            "about_edition_text": (
-                "Die Abenteuer des Sherlock Holmes gehoeren zu den einflussreichsten "
-                "Detektivgeschichten der Weltliteratur. In diesen Erzaehlungen nimmt uns "
-                "Arthur Conan Doyle an die Hand und fuehrt uns durch den Nebel des viktorianischen "
-                "Londons, vorbei an verschlossenen Tueren, kryptischen Hinweisen und menschlichen "
-                "Geheimnissen.\n\n"
-                "Diese moderne Ausgabe bewahrt die Eleganz und Raffinesse des Originals, praesentiert "
-                "jedoch eine klare und zugaengliche Sprache, die heutigen Lesern erlaubt, Holmes' "
-                "Brillanz und Watsons humorvolle Beobachtungen intensiver zu erleben. Der Rhythmus ist "
-                "praeziser, die Dialoge wirken frischer, und die Spannung entfaltet sich auf natuerliche "
-                "Weise — so, als stuenden wir selbst im Wohnzimmer der Baker Street 221B.\n\n"
-                "Die Sammlung zeigt Sherlock Holmes auf dem Hoehepunkt seiner analytischen Faehigkeiten: "
-                "genial, eigenwillig, manchmal ironisch, immer kompromisslos im Streben nach Wahrheit. "
-                "Dr. Watson fungiert dabei als Spiegel des Lesers — neugierig, staunend, gelegentlich "
-                "skeptisch — und macht die Erzaehlungen nicht nur spannend, sondern zutiefst menschlich.\n\n"
-                "Fuer Leser, die zum ersten Mal in die Welt von Holmes eintauchen, ist diese Ausgabe ein "
-                "idealer Einstieg. Fuer Kenner ist sie eine frische Rueckkehr zu einer Ikone der Literatur, "
-                "die das Genre des Kriminalromans bis heute praegt."
-            ),
-        },
-        "ptbr": {
-            "title": "As Aventuras de Sherlock Holmes",
-            "subtitle": "Edição em Português Moderno",
-            "author_name": "Arthur Conan Doyle",
-            "adapter_name": "Hans Herman Ironside",
-        },
-        "es": {
-            "title": "Las Aventuras de Sherlock Holmes",
-            "subtitle": "Edición en Español Moderno",
-            "author_name": "Arthur Conan Doyle",
-            "adapter_name": "Hans Herman Ironside",
-        },
-    }
-}
-
-
-def _frontmatter_overrides(book_code: str, language: str) -> dict:
-    return BOOK_LANGUAGE_DEFAULTS.get(book_code, {}).get(language, {})
-
-
-def _auto_value_match(value: str, candidates: list[str]) -> bool:
-    return bool(value) and value in candidates
-
-
-def _default_country(language: str) -> str:
-    return {
-        "en": "Brazil",
-        "ptbr": "Brasil",
-        "es": "Brasil",
-        "de": "Brasilien",
-    }.get(language, "Brasil")
 
 
 def _sync_template_to_edition(template: BookEditionTemplate, edition: EditorialEdition) -> None:
@@ -93,10 +28,13 @@ def _sync_template_to_edition(template: BookEditionTemplate, edition: EditorialE
     edition.translator = template.translator_name
     edition.editor = template.editor_name
     edition.publication_year = template.publication_year
-    edition.city = template.city_name or edition.city
-    edition.country = template.country_name or edition.country
-    edition.imprint_name = template.imprint_name or edition.imprint_name
-    edition.seal_name = template.seal_name or edition.seal_name
+    for field, value in template.source_context().items():
+        setattr(edition, field, value)
+    edition.edition_copyright_holder = template.edition_copyright_holder
+    edition.city = template.city_name
+    edition.country = template.country_name
+    edition.imprint_name = template.imprint_name
+    edition.seal_name = template.seal_name or edition.seal.name
     if template.imprint_name and not edition.publisher:
         edition.publisher = template.imprint_name
     edition.frontispiece_template = template.frontispiece_text
@@ -112,6 +50,8 @@ def _sync_template_to_edition(template: BookEditionTemplate, edition: EditorialE
             "translator",
             "editor",
             "publication_year",
+            *template.source_context(),
+            "edition_copyright_holder",
             "city",
             "country",
             "imprint_name",
@@ -136,119 +76,37 @@ def _frontmatter_files_exist(book_code: str, language: str) -> bool:
 
 
 def frontmatter_template_edit(request, book_code: str, language: str):
-    force_defaults = request.GET.get("apply_defaults") == "1"
+    lang = normalize(language)
+    if lang not in (*COPY, "de"):
+        raise Http404
+    aliases = ["pt", "ptbr", "pt-br"] if lang == "ptbr" else [lang]
     edition = (
         EditorialEdition.objects.select_related("work", "language", "seal", "main_contributor")
-        .filter(work__code=book_code, language__code=language)
+        .filter(work__code=book_code, language__code__in=aliases)
         .first()
     )
-
-    overrides = _frontmatter_overrides(book_code, language)
-    country_name = _default_country(language)
+    is_generic = edition is None
+    if request.method == "POST" and request.POST.get("_preview") == "1":
+        # Standalone instance: never persist a preview or send uploads to storage.
+        preview = BookEditionTemplate(language=lang)
+        for name in FrontmatterTemplateForm.Meta.fields:
+            if name not in ("book_code", "language"):
+                setattr(preview, name, request.POST.get(name, "").strip())
+        if edition:
+            preview.original_title = preview.original_title or edition.work.title
+            preview.original_year = preview.original_year or edition.work.year
+            preview.seal_name = preview.seal_name or edition.seal.name
+        return JsonResponse(preview.preview_pages())
 
     if edition:
-        author_name = edition.work.author.name
-        contributor_name = edition.main_contributor.name if edition.main_contributor else author_name
-        defaults = {
-            "title": overrides.get("title", edition.work.title),
-            "subtitle": overrides.get("subtitle", ""),
-            "author_name": overrides.get("author_name", author_name),
-            "publication_year": edition.edition_year or edition.work.year or 2026,
-            "imprint_name": edition.seal.name,
-            "city_name": "Rio de Janeiro",
-            "country_name": country_name,
-            "collection_name": "",
-            "collaborator_name": contributor_name,
-            "collaborator_pseudonym": "",
-            "collaborator_roles": "",
-            "seal_name": edition.seal.name,
-            "editor_name": "",
-            "translator_name": "",
-            "adapter_name": overrides.get("adapter_name", contributor_name),
-        }
+        template = template_for(edition, lang)
+        language = edition.language.code
     else:
-        defaults = {
-            "title": overrides.get("title", book_code),
-            "subtitle": overrides.get("subtitle", ""),
-            "author_name": overrides.get("author_name", ""),
-            "publication_year": timezone.now().year,
-            "imprint_name": "",
-            "city_name": "Rio de Janeiro",
-            "country_name": country_name,
-            "collection_name": "",
-            "collaborator_name": "",
-            "collaborator_pseudonym": "",
-            "collaborator_roles": "",
-            "seal_name": "",
-            "editor_name": "",
-            "translator_name": "",
-            "adapter_name": overrides.get("adapter_name", ""),
-        }
-    is_generic = edition is None
-
-    template, created = BookEditionTemplate.objects.get_or_create(
-        book_code=book_code,
-        language=language,
-        defaults=defaults,
-    )
-    updated_fields = []
-    if created:
-        template.apply_language_defaults_if_empty()
-        template.save()
-    else:
-        language_overrides = BOOK_LANGUAGE_DEFAULTS.get(book_code, {})
-        title_candidates = [item["title"] for item in language_overrides.values() if item.get("title")]
-        subtitle_candidates = [
-            item["subtitle"] for item in language_overrides.values() if item.get("subtitle")
-        ]
-        author_candidates = [
-            item["author_name"] for item in language_overrides.values() if item.get("author_name")
-        ]
-        adapter_candidates = [
-            item["adapter_name"] for item in language_overrides.values() if item.get("adapter_name")
-        ]
-
-        if overrides:
-            if (
-                force_defaults
-                or not template.title
-                or template.title == book_code
-                or _auto_value_match(template.title, title_candidates)
-            ):
-                template.title = overrides.get("title", template.title)
-                updated_fields.append("title")
-            if force_defaults or not template.subtitle or _auto_value_match(template.subtitle, subtitle_candidates):
-                template.subtitle = overrides.get("subtitle", template.subtitle)
-                updated_fields.append("subtitle")
-            if force_defaults or not template.author_name or _auto_value_match(template.author_name, author_candidates):
-                template.author_name = overrides.get("author_name", template.author_name)
-                updated_fields.append("author_name")
-            if force_defaults or not template.adapter_name or _auto_value_match(template.adapter_name, adapter_candidates):
-                template.adapter_name = overrides.get("adapter_name", template.adapter_name)
-                updated_fields.append("adapter_name")
-            if force_defaults or not template.about_edition_text:
-                template.about_edition_text = overrides.get(
-                    "about_edition_text", template.about_edition_text
-                )
-                updated_fields.append("about_edition_text")
-
-        if force_defaults:
-            defaults = LANGUAGE_DEFAULT_TEMPLATES.get(language)
-            if defaults:
-                template.frontispiece_text = defaults["frontispiece_text"]
-                template.copyright_text = defaults["copyright_text"]
-                updated_fields.extend(["frontispiece_text", "copyright_text"])
-            template.country_name = country_name
-            updated_fields.append("country_name")
-        elif not template.country_name:
-            template.country_name = country_name
-            updated_fields.append("country_name")
-        default_updates = template.apply_language_defaults_if_empty()
-        if default_updates:
-            updated_fields.extend(default_updates)
-
-        if updated_fields:
-            template.save(update_fields=updated_fields)
+        template, _ = BookEditionTemplate.objects.get_or_create(
+            book_code=book_code, language=lang,
+            defaults={"title": book_code, "publication_year": timezone.now().year},
+        )
+    template.apply_language_defaults_if_empty()
     files_exist = _frontmatter_files_exist(book_code, language)
     warning = ""
 
@@ -259,9 +117,11 @@ def frontmatter_template_edit(request, book_code: str, language: str):
             if files_exist and not confirm_overwrite:
                 warning = "Substituir arquivos atuais do frontmatter?"
             else:
-                form.save()
+                with transaction.atomic():
+                    form.save()
+                    if edition:
+                        _sync_template_to_edition(template, edition)
                 if edition:
-                    _sync_template_to_edition(template, edition)
                     _write_frontmatter_files(edition)
                 return redirect("frontmatter_template_edit", book_code=book_code, language=language)
     else:
@@ -276,7 +136,7 @@ def frontmatter_template_edit(request, book_code: str, language: str):
         "copyright_preview": template.copyright_rendered,
         "language_options": BookEditionTemplate.LANG_CHOICES,
         "book_code": book_code,
-        "language": language,
+        "language": lang,
         "frontmatter_files_exist": files_exist,
         "overwrite_warning": warning,
     }
@@ -293,7 +153,7 @@ def editorial_frontmatter_actions(request, edition_id: int):
     target_lang = request.POST.get("target_lang") or edition.language.code
 
     try:
-        if target_lang == edition.language.code:
+        if normalize(target_lang) == normalize(edition.language.code):
             target_edition = edition
         else:
             target_edition = EditorialEdition.objects.get(
@@ -360,49 +220,20 @@ def toggle_stage_lock(request, edition_id: int):
 
 def edition_edit(request, edition_id: int):
     edition = get_object_or_404(EditorialEdition, pk=edition_id)
-    apply_defaults = request.GET.get("apply_defaults") == "1" or request.POST.get("apply_defaults") == "1"
-
-    if request.method == "POST":
-        form = EditionForm(request.POST, instance=edition)
-        if form.is_valid():
+    form = EditionForm(request.POST if request.method == "POST" else None, instance=edition)
+    if request.method == "POST" and form.is_valid():
+        with transaction.atomic():
             form.save()
-            if apply_defaults:
-                edition.refresh_from_db()
-                book_defaults = BOOK_LANGUAGE_DEFAULTS.get(edition.work.code, {}).get(
-                    edition.language_code, {}
-                )
-                updates = {
-                    "title": book_defaults.get("title", edition.title),
-                    "subtitle": book_defaults.get("subtitle", edition.subtitle),
-                    "author": book_defaults.get("author_name", edition.author),
-                    "adapter": book_defaults.get("adapter_name", edition.adapter),
-                    "country": country_for_language(edition.language_code, edition.country),
-                }
-                for key, value in updates.items():
-                    setattr(edition, key, value)
-                edition.save(update_fields=list(updates.keys()))
-            return redirect("edition_edit", edition_id=edition.id)
-    else:
-        form = EditionForm(instance=edition)
-        if apply_defaults:
-            book_defaults = BOOK_LANGUAGE_DEFAULTS.get(edition.work.code, {}).get(
-                edition.language_code, {}
-            )
-            updates = {
-                "title": book_defaults.get("title", edition.title),
-                "subtitle": book_defaults.get("subtitle", edition.subtitle),
-                "author": book_defaults.get("author_name", edition.author),
-                "adapter": book_defaults.get("adapter_name", edition.adapter),
-                "country": country_for_language(edition.language_code, edition.country),
-            }
-            for key, value in updates.items():
-                setattr(edition, key, value)
-            edition.save(update_fields=list(updates.keys()))
-            form = EditionForm(instance=edition)
+            template = template_for(edition, edition.language.code)
+            fields = template_defaults(edition)
+            for name in ("title", "subtitle", "author_name", "adapter_name", "editor_name",
+                         "publication_year", "city_name", "country_name", "seal_name", "imprint_name"):
+                setattr(template, name, fields[name])
+            template.save()
+        return redirect("edition_edit", edition_id=edition.id)
 
-    country_label = country_for_language(edition.language_code, edition.country)
-    frontispiece_template = get_frontispiece_template_for_edition(edition)
-    copyright_template = get_section_template_for_language("copyright", edition.language_code)
+    pages = edition_pages(edition)
+    country_label = edition.country
     about_template = get_section_template_for_language("about_edition", edition.language_code)
 
     about_context = {
@@ -413,14 +244,8 @@ def edition_edit(request, edition_id: int):
     context = {
         "edition": edition,
         "form": form,
-        "frontispiece_preview": render_to_string(
-            frontispiece_template,
-            {"edition": edition, "country_label": country_label},
-        ),
-        "copyright_preview": render_to_string(
-            copyright_template,
-            {"edition": edition, "country_label": country_label},
-        ),
+        "frontispiece_preview": pages["frontispiece"],
+        "copyright_preview": pages["copyright"],
         "about_edition_preview": render_to_string(
             about_template,
             about_context,
@@ -431,12 +256,7 @@ def edition_edit(request, edition_id: int):
 
 def frontispiece_preview(request, edition_id: int):
     edition = get_object_or_404(EditorialEdition, pk=edition_id)
-    template_name = get_frontispiece_template_for_edition(edition)
-    country_label = country_for_language(edition.language_code, edition.country)
-    frontispiece_md = render_to_string(
-        template_name,
-        {"edition": edition, "country_label": country_label},
-    )
+    frontispiece_md = edition_pages(edition)["frontispiece"]
     return render(
         request,
         "gaiden/frontispiece_preview.html",

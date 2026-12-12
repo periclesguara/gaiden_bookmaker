@@ -99,3 +99,42 @@ changed behavior must add direct tests.
 Migration repair, runtime-data cleanup, compatibility-code retirement, and
 feature integration are separate review units. Persistent data is never
 deleted merely to make model state match source code.
+
+### Dynamic title and copyright pages
+
+Open **Editorial → Frontmatter** for the target work and language. English,
+Spanish and Brazilian Portuguese use the automatic markers `{title_page}`
+and `{rights_page}`. The form previews changes without saving. Restore both
+markers with **Restaurar modelos automáticos**, then save and confirm any
+file replacement. Changing language leaves custom templates intact. Exact
+historical defaults are recognized by a digest after trimming the ends.
+Manual notices in the database stay editable. Import any file-only custom
+notices into the form before rebuilding. The Markdown builder renders the two
+pages from the database and keeps optional About files. Rebuild existing
+exports explicitly after edits. This does not republish existing books.
+
+The edition's Language relation chooses the rendering language. Work.title
+and Work.year supply original title and first publication year unless overridden.
+Check both before publication. The explicit seal label takes precedence over
+the related seal. The work/language template remains shared across seals, so
+review editions sharing a work and language before saving. Use explicit editor,
+adapter and rights holder fields. Missing holder yields a year-only notice.
+The source name and URL are optional. The confirmed territory selector covers
+12 countries, one per edition. It is a manual editorial confirmation. Neither
+publication country, language nor Work.is_public_domain establishes clearance.
+There is no automatic legal verification. German retains its existing model.
+
+The reusable copy lives in gaiden/frontmatter_templates.py. The editorial and
+pipeline migrations add nullable source metadata and adjust edition defaults.
+No data migration runs. Rehearse against a disposable database first:
+
+    python web/manage.py migrate --plan
+    python web/manage.py migrate --noinput
+    python web/manage.py migrate --check
+    python web/manage.py makemigrations --check --dry-run
+    python web/manage.py test editorial pipeline writer --noinput
+
+Before persistent deployment back up the database and external editorial files.
+For rollback restore the pre-deployment code and matching verified backup.
+Export newly entered metadata first, since reversing the migrations drops
+the new columns. Do not reverse migrations on a live database without review.

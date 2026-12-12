@@ -481,7 +481,8 @@ def edition_steps(request, edition_id: int):
             issues = []
 
     frontmatter_langs = [choice[0] for choice in BookEditionTemplate.LANG_CHOICES]
-    frontmatter_lang_param = utils.normalize_lang(request.GET.get("frontmatter_lang") or "")
+    requested_lang = request.GET.get("frontmatter_lang")
+    frontmatter_lang_param = utils.normalize_lang(requested_lang) if requested_lang else ""
     frontmatter_locked = request.GET.get("frontmatter_lock") == "1"
     if frontmatter_lang_param in frontmatter_langs:
         pipeline_state.frontmatter_language = frontmatter_lang_param
@@ -499,28 +500,12 @@ def edition_steps(request, edition_id: int):
         frontmatter_lang = pipeline_state.frontmatter_language
         frontmatter_locked = True
 
-    default_year = edition.edition_year or edition.work.year or datetime.now().year
-    default_collab = (
-        edition.main_contributor.name if edition.main_contributor else edition.work.author.name
-    )
-    frontmatter_template, created = BookEditionTemplate.objects.get_or_create(
-        book_code=book_code,
-        language=frontmatter_lang,
-        defaults={
-            "title": edition.work.title,
-            "subtitle": "",
-            "author_name": edition.work.author.name,
-            "publication_year": default_year,
-            "imprint_name": edition.seal.name,
-            "collection_name": "",
-            "collaborator_name": default_collab,
-            "collaborator_pseudonym": "",
-            "collaborator_roles": "",
-        },
-    )
+    from editorial.frontmatter import template_for
+
+    frontmatter_template = template_for(edition, frontmatter_lang)
     updated_fields = frontmatter_template.apply_language_defaults_if_empty()
-    if created or updated_fields:
-        frontmatter_template.save()
+    if updated_fields:
+        frontmatter_template.save(update_fields=updated_fields)
 
     def _resolve_md_source_path(lang: str) -> str:
         build_dir = paths.edition_build_dir_for_language(book_code, lang)

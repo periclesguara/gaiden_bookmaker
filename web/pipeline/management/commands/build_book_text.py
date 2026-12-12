@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from django.core.management import call_command
+from editorial.frontmatter import render_frontmatter
 from django.core.management.base import BaseCommand, CommandError
 
 from editorial.models import Edition as EditorialEdition
@@ -66,29 +66,8 @@ class Command(BaseCommand):
         )
 
         front_dir = frontmatter_base / book_code / language
-        front_files = {
-            "frontispiece.md",
-            "copyright.md",
-            "about_edition.md",
-            "about_contributor.md",
-        }
-
-        if not front_dir.exists() or not all((front_dir / f).exists() for f in front_files):
-            self.stdout.write(
-                self.style.WARNING(
-                    "Frontmatter nao encontrado completo. Rodando export_frontmatter..."
-                )
-            )
-            call_command(
-                "export_frontmatter",
-                f"--book-code={book_code}",
-                f"--language={language}",
-            )
-
-        if not front_dir.exists() or not all((front_dir / f).exists() for f in front_files):
-            raise CommandError(
-                f"Mesmo apos export_frontmatter, frontmatter esta incompleto em {front_dir}"
-            )
+        # Render current metadata without rewriting any operator files.
+        pages = render_frontmatter(edition)
 
         candidates = [
             paths.miolo_md_path_for_language(book_code, language),
@@ -102,10 +81,14 @@ class Command(BaseCommand):
         def read_file(path: Path) -> str:
             return path.read_text(encoding="utf-8")
 
-        frontispiece = read_file(front_dir / "frontispiece.md")
-        copyright_text = read_file(front_dir / "copyright.md")
-        about_edition = read_file(front_dir / "about_edition.md")
-        about_contributor = read_file(front_dir / "about_contributor.md")
+        def optional_section(name):
+            path = front_dir / (name + ".md")
+            return read_file(path) if path.exists() else pages.get(name, "")
+
+        frontispiece = pages["frontispiece"]
+        copyright_text = pages["copyright"]
+        about_edition = optional_section("about_edition")
+        about_contributor = optional_section("about_contributor")
         content = read_file(content_path)
 
         sections = []

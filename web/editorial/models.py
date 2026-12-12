@@ -1,4 +1,26 @@
 from django.db import models
+from django.utils import timezone
+
+from gaiden.frontmatter_templates import TITLE, RIGHTS
+
+
+def publication_year_now():
+    return timezone.now().year
+
+
+class SourceMetadata(models.Model):
+    original_title = models.CharField(max_length=500, blank=True, null=True)
+    original_year = models.PositiveSmallIntegerField(blank=True, null=True)
+    source_name = models.CharField(max_length=500, blank=True, null=True)
+    source_url = models.URLField(max_length=1000, blank=True, null=True)
+    public_domain_country = models.CharField(max_length=2, blank=True, null=True)
+
+    class Meta:
+        abstract = True
+
+    def source_context(self):
+        return {field.name: getattr(self, field.name) for field in SourceMetadata._meta.fields}
+
 
 
 class Language(models.Model):
@@ -81,26 +103,12 @@ class Work(models.Model):
         return f"{self.title} ({self.author.name})"
 
 
-class Edition(models.Model):
+class Edition(SourceMetadata):
     LANGUAGE_CHOICES = [
         ("en", "English"),
         ("pt-br", "Português (Brasil)"),
         ("es", "Español"),
         ("de", "Deutsch"),
-    ]
-
-    IMPRINT_CHOICES = [
-        ("RinoBooks", "RinoBooks"),
-    ]
-
-    SEAL_CHOICES = [
-        ("MantaQuest", "MantaQuest"),
-    ]
-
-    COUNTRY_CHOICES = [
-        ("Brasil", "Brasil"),
-        ("Brazil", "Brazil"),
-        ("Brazile", "Brazile"),
     ]
 
     work = models.ForeignKey(
@@ -145,59 +153,13 @@ class Edition(models.Model):
         blank=True,
         default="",
     )
-    publication_year = models.IntegerField(default=2026)
-    city = models.CharField(max_length=100, default="Rio de Janeiro")
-    country = models.CharField(
-        max_length=100,
-        choices=COUNTRY_CHOICES,
-        default="Brasil",
-    )
-    imprint_name = models.CharField(
-        max_length=100,
-        choices=IMPRINT_CHOICES,
-        default="RinoBooks",
-    )
-    seal_name = models.CharField(
-        max_length=100,
-        choices=SEAL_CHOICES,
-        default="MantaQuest",
-    )
-    frontispiece_template = models.TextField(
-        default=(
-            "{title}\n"
-            "by {author}\n"
-            "\n"
-            "Modern {language} Edition\n"
-            "adapted by {adapter}\n"
-            "\n"
-            "{imprint}\n"
-            "{city}, {country} · {year}"
-        )
-    )
-    copyright_template = models.TextField(
-        default=(
-            "Title\n"
-            "{title}\n"
-            "Subtitle\n"
-            "{subtitle}\n"
-            "Author\n"
-            "{author}\n"
-            "Adapter\n"
-            "{adapter}\n"
-            "Publication year\n"
-            "{year}\n"
-            "\n"
-            "Copyright © {year} {author}.\n"
-            "Public Domain in the United States and other territories.\n"
-            "\n"
-            "This modern version of *{title}* was produced under the {imprint} imprint.\n"
-            "{imprint} is a registered trademark of RinoBooks.\n"
-            "\n"
-            "Publisher: {publisher}\n"
-            "All rights reserved © RinoBooks.\n"
-            "{city}, {country} — {year}\n"
-        )
-    )
+    publication_year = models.IntegerField(default=publication_year_now)
+    city = models.CharField(max_length=100, blank=True, default="")
+    country = models.CharField(max_length=100, blank=True, default="")
+    imprint_name = models.CharField(max_length=100, blank=True, default="")
+    seal_name = models.CharField(max_length=100, blank=True, default="")
+    frontispiece_template = models.TextField(default=TITLE)
+    copyright_template = models.TextField(default=RIGHTS)
     about_edition_template = models.TextField(blank=True)
     about_contributor_template = models.TextField(blank=True)
     cover_filepath = models.CharField(
