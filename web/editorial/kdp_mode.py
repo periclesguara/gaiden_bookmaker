@@ -4,7 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from editorial.frontmatter import build_frontmatter_files
+from editorial.frontmatter import build_frontmatter_files, uses_title_page
 from editorial.models import Edition
 
 
@@ -83,8 +83,8 @@ def build_epub_for_edition(edition: Edition, epub_filename: str = "ebook.epub") 
 
     epub_path = builds_base / epub_filename
 
-    title = (edition.title or "").strip() or "Die Abenteuer des Sherlock Holmes"
-    lang = edition.language.code
+    title = (edition.title or "").strip() or edition.work.title
+    lang = {"ptbr": "pt-BR"}.get(edition.language.code, edition.language.code)
     subtitle = (getattr(edition, "subtitle", "") or "").strip()
 
     cmd = [
@@ -98,6 +98,8 @@ def build_epub_for_edition(edition: Edition, epub_filename: str = "ebook.epub") 
         f"--metadata=lang:{lang}",
         f"--metadata=language:{lang}",
     ]
+    if uses_title_page(edition):
+        cmd.append("--epub-title-page=false")
     cover_path = _resolve_cover_path(edition)
     if cover_path:
         cmd.append(f"--epub-cover-image={cover_path}")

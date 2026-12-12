@@ -60,6 +60,7 @@
 
   <form method="post" id="frontmatter_form">
     {% csrf_token %}
+    {{ form.errors }}
     <input type="hidden" name="confirm_overwrite" id="confirm_overwrite" value="0" />
 
     <div>
@@ -127,18 +128,35 @@
       {{ form.adapter_name }}
     </div>
 
+    <fieldset>
+      <legend>Obra original e direitos da edição</legend>
+      <label for="id_original_title">Título original</label>{{ form.original_title }}
+      <label for="id_original_year">Ano da primeira publicação</label>{{ form.original_year }}
+      <label for="id_source_name">Fonte do texto</label>{{ form.source_name }}
+      <label for="id_source_url">Endereço da fonte</label>{{ form.source_url }}
+      <label for="id_public_domain_country">Domínio público confirmado em</label>{{ form.public_domain_country }}
+      <small>Selecione apenas após verificar a obra original no território indicado.</small>
+      <label for="id_edition_copyright_holder">Titular dos direitos da edição</label>{{ form.edition_copyright_holder }}
+      <p id="rights-warning" role="status"></p>
+    </fieldset>
+    {% if form.instance.language != "de" %}
+    <p>Os modelos usam os dados acima. Para personalizar, edite o texto abaixo.
+       O botão restaura os dois modelos até você salvar.</p>
+    <button type="button" id="restore-pages">Restaurar modelos automáticos</button>
+    {% endif %}
+
     <div>
       <label for="{{ form.frontispiece_text.id_for_label }}">Frontispicio (template)</label>
       {{ form.frontispiece_text }}
       <div class="preview-title">Preview</div>
-      <div class="preview">{{ frontmatter_preview }}</div>
+      <div class="preview" id="title-preview" style="text-align:center">{{ frontmatter_preview }}</div>
     </div>
 
     <div>
       <label for="{{ form.copyright_text.id_for_label }}">Copyright (template)</label>
       {{ form.copyright_text }}
       <div class="preview-title">Preview</div>
-      <div class="preview">{{ copyright_preview }}</div>
+      <div class="preview" id="rights-preview">{{ copyright_preview }}</div>
     </div>
 
     <div>
@@ -176,10 +194,39 @@
       langSelect.addEventListener("change", (event) => {
         const code = event.target.value;
         const bookCode = event.target.dataset.bookCode;
-        window.location.href = `/editorial/frontmatter/${bookCode}/${code}/?apply_defaults=1`;
+        window.location.href = `/editorial/frontmatter/${bookCode}/${code}/`;
       });
     }
     const form = document.getElementById("frontmatter_form");
+    let timer, revision = 0;
+    const warning = document.getElementById("rights-warning");
+    function refreshPages() {
+      const current = ++revision;
+      clearTimeout(timer);
+      warning.textContent = form.elements.edition_copyright_holder.value.trim()
+        ? "" : "Revise a titularidade antes de publicar. O aviso exibirá apenas o ano.";
+      const data = new FormData(form);
+      data.set("_preview", "1");
+      timer = setTimeout(async () => {
+        try {
+          const response = await fetch(form.action, {method: "POST", body: data});
+          if (!response.ok) throw new Error();
+          const pages = await response.json();
+          if (current !== revision) return;
+          document.getElementById("title-preview").textContent = pages.frontispiece;
+          document.getElementById("rights-preview").textContent = pages.copyright;
+        } catch {
+          if (current === revision) warning.textContent = "Não foi possível atualizar a prévia.";
+        }
+      }, 300);
+    }
+    form.addEventListener("input", refreshPages);
+    document.getElementById("restore-pages")?.addEventListener("click", () => {
+      form.elements.frontispiece_text.value = "{title_page}";
+      form.elements.copyright_text.value = "{rights_page}";
+      refreshPages();
+    });
+    refreshPages();
     const confirmInput = document.getElementById("confirm_overwrite");
     const modal = document.getElementById("overwrite_modal");
     const cancelBtn = document.getElementById("cancel_overwrite");

@@ -1,3 +1,4 @@
+from django.utils import timezone
 from django.db import IntegrityError, transaction
 from django.test import SimpleTestCase, TestCase
 
@@ -64,8 +65,10 @@ class EditorialModelTests(TestCase):
         self.assertIn("A Study in Scarlet", str(self.edition))
 
     def test_edition_defaults_are_safe_and_deterministic(self):
-        self.assertEqual(self.edition.publication_year, 2026)
-        self.assertEqual(self.edition.city, "Rio de Janeiro")
+        self.assertEqual(self.edition.publication_year, timezone.now().year)
+        self.assertEqual(self.edition.city, "")
+        self.assertEqual(self.edition.country, "")
+        self.assertEqual(self.edition.seal_name, "")
         self.assertFalse(self.edition.lock_translate)
         self.assertFalse(self.edition.lock_refine)
         self.assertFalse(self.edition.lock_polish)
@@ -107,5 +110,7 @@ class EditorialModelTests(TestCase):
         rendered = render_frontmatter(self.edition)
         self.assertIn("frontispiece", rendered)
         self.assertIn("copyright", rendered)
-        self.assertIn("# Frontispiece", rendered["frontispiece"])
+        self.assertIn("# A Study in Scarlet {", rendered["frontispiece"])
+        self.assertNotIn("# Frontispiece", rendered["frontispiece"])
+        self.assertIn("text-align: center", rendered["frontispiece"])
         self.assertIn("A Study in Scarlet", rendered["frontispiece"])

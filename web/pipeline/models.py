@@ -2,7 +2,10 @@ from pathlib import Path
 
 from django.db import models
 
-from editorial.models import Edition as EditorialEdition
+from editorial.models import Edition as EditorialEdition, SourceMetadata
+from gaiden.frontmatter_templates import (
+    COPY, TITLE, RIGHTS, automatic, normalize, render_pages, substitute,
+)
 
 
 class PipelineJob(models.Model):
@@ -166,108 +169,7 @@ class PipelineRunState(models.Model):
 
 
 LANGUAGE_DEFAULT_TEMPLATES = {
-    "en": {
-        "frontispiece_text": (
-            "{title}\n"
-            "by {author}\n"
-            "\n"
-            "Modern {language} Edition\n"
-            "adapted by {adapter}\n"
-            "\n"
-            "{imprint}\n"
-            "{city}, {country} · {year}"
-        ),
-        "copyright_text": (
-            "Title\n"
-            "{title}\n"
-            "Subtitle\n"
-            "{subtitle}\n"
-            "Author\n"
-            "{author}\n"
-            "Adapter\n"
-            "{adapter}\n"
-            "Publication year\n"
-            "{year}\n"
-            "\n"
-            "Copyright © {year} Arthur Conan Doyle.\n"
-            "Public Domain in the United States and other territories.\n"
-            "\n"
-            "This modern version of *{title}* was produced under the MantaQuest imprint.\n"
-            "MantaQuest is a registered trademark of RinoBooks.\n"
-            "\n"
-            "Publisher: {publisher}\n"
-            "All rights reserved to RinoBooks.\n"
-            "{city}, {country} — {year}"
-        ),
-    },
-    "ptbr": {
-        "frontispiece_text": (
-            "{title}\n"
-            "por {author}\n"
-            "\n"
-            "Edicao moderna em {language}\n"
-            "adaptado por {adapter}\n"
-            "\n"
-            "{imprint}\n"
-            "{city}, {country} · {year}"
-        ),
-        "copyright_text": (
-            "Titulo\n"
-            "{title}\n"
-            "Subtitulo\n"
-            "{subtitle}\n"
-            "Autor\n"
-            "{author}\n"
-            "Adaptacao\n"
-            "{adapter}\n"
-            "Ano de publicacao\n"
-            "{year}\n"
-            "\n"
-            "Copyright © {year} Arthur Conan Doyle.\n"
-            "Dominio publico nos Estados Unidos e em outros territorios.\n"
-            "\n"
-            "Esta versao moderna de *{title}* foi produzida sob o selo MantaQuest.\n"
-            "MantaQuest e uma marca registrada da RinoBooks.\n"
-            "\n"
-            "Editora: {publisher}\n"
-            "Todos os direitos reservados a RinoBooks.\n"
-            "{city}, {country} — {year}"
-        ),
-    },
-    "es": {
-        "frontispiece_text": (
-            "{title}\n"
-            "por {author}\n"
-            "\n"
-            "Edicion moderna en {language}\n"
-            "adaptado por {adapter}\n"
-            "\n"
-            "{imprint}\n"
-            "{city}, {country} · {year}"
-        ),
-        "copyright_text": (
-            "Titulo\n"
-            "{title}\n"
-            "Subtitulo\n"
-            "{subtitle}\n"
-            "Autor\n"
-            "{author}\n"
-            "Adaptacion\n"
-            "{adapter}\n"
-            "Ano de publicacion\n"
-            "{year}\n"
-            "\n"
-            "Copyright © {year} Arthur Conan Doyle.\n"
-            "Dominio publico en los Estados Unidos y otros territorios.\n"
-            "\n"
-            "Esta version moderna de *{title}* fue producida bajo el sello MantaQuest.\n"
-            "MantaQuest es una marca registrada de RinoBooks.\n"
-            "\n"
-            "Editorial: {publisher}\n"
-            "Todos los derechos reservados a RinoBooks.\n"
-            "{city}, {country} — {year}"
-        ),
-    },
+    **{lang: {"frontispiece_text": TITLE, "copyright_text": RIGHTS} for lang in COPY},
     "de": {
         "frontispiece_text": (
             "{title}\n"
@@ -318,7 +220,7 @@ def get_book_md_path(book_code: str, language: str) -> Path:
     )
 
 
-class BookEditionTemplate(models.Model):
+class BookEditionTemplate(SourceMetadata):
     LANG_EN = "en"
     LANG_PTBR = "ptbr"
     LANG_ES = "es"
@@ -438,7 +340,7 @@ class BookEditionTemplate(models.Model):
 
     def get_placeholder_context(self) -> dict:
         pseudonym = self.collaborator_pseudonym or self.collaborator_name
-        adapter = self.adapter_name or pseudonym or self.collaborator_name
+        adapter = self.adapter_name
         imprint = self.seal_name or self.imprint_name
         language_map = {
             "en": "English",
@@ -446,7 +348,7 @@ class BookEditionTemplate(models.Model):
             "es": "Español",
             "de": "Deutsch",
         }
-        language_label = language_map.get(self.language, (self.language or "").upper())
+        language_label = language_map.get(normalize(self.language), (self.language or "").upper())
         return {
             "title": self.title,
             "subtitle": self.subtitle,
@@ -462,8 +364,10 @@ class BookEditionTemplate(models.Model):
             "editor": self.editor_name,
             "seal": self.seal_name,
             "language": language_label,
-            "city": self.city_name or "Rio de Janeiro",
-            "country": self.country_name or "Brasil",
+            "city": self.city_name,
+            "country": self.country_name,
+            "copyright_holder": self.edition_copyright_holder,
+            **self.source_context(),
         }
 
     def _render_text(self, raw_text: str) -> str:
@@ -474,13 +378,27 @@ class BookEditionTemplate(models.Model):
         except Exception:
             return raw_text
 
+    def preview_pages(self):
+        lang = normalize(self.language)
+        ctx = self.get_placeholder_context()
+        if lang in COPY:
+            ctx.update(render_pages(lang, ctx))
+        result = {}
+        for key in ("frontispiece", "copyright"):
+            field = key + "_text"
+            value = getattr(self, field)
+            if lang in LANGUAGE_DEFAULT_TEMPLATES and automatic(value, field):
+                value = LANGUAGE_DEFAULT_TEMPLATES[lang][field]
+            result[key] = substitute(value, ctx) if lang in COPY else self._render_text(value)
+        return result
+
     @property
     def frontispiece_rendered(self) -> str:
-        return self._render_text(self.frontispiece_text)
+        return self.preview_pages()["frontispiece"]
 
     @property
     def copyright_rendered(self) -> str:
-        return self._render_text(self.copyright_text)
+        return self.preview_pages()["copyright"]
 
     @property
     def about_edition_rendered(self) -> str:
@@ -491,24 +409,14 @@ class BookEditionTemplate(models.Model):
         return self._render_text(self.about_contributor_text)
 
     def apply_language_defaults_if_empty(self):
-        defaults = LANGUAGE_DEFAULT_TEMPLATES.get(self.language)
-        if not defaults:
-            return []
-
-        def is_any_default(value: str, field_name: str) -> bool:
-            return any(
-                value == lang_defaults.get(field_name)
-                for lang_defaults in LANGUAGE_DEFAULT_TEMPLATES.values()
-            )
-
-        updated_fields = []
-        if not self.frontispiece_text or is_any_default(self.frontispiece_text, "frontispiece_text"):
-            self.frontispiece_text = defaults["frontispiece_text"]
-            updated_fields.append("frontispiece_text")
-        if not self.copyright_text or is_any_default(self.copyright_text, "copyright_text"):
-            self.copyright_text = defaults["copyright_text"]
-            updated_fields.append("copyright_text")
-        return updated_fields
+        defaults = LANGUAGE_DEFAULT_TEMPLATES.get(normalize(self.language), {})
+        updated = []
+        for field, default in defaults.items():
+            value = getattr(self, field)
+            if value != default and automatic(value, field):
+                setattr(self, field, default)
+                updated.append(field)
+        return updated
 
     def save(self, *args, **kwargs):
         updated_fields = self.apply_language_defaults_if_empty()

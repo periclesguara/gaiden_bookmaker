@@ -23,7 +23,7 @@
 
   <form method="post">
     {% csrf_token %}
-    <input type="hidden" name="apply_defaults" id="apply_defaults" value="0" />
+    {{ form.errors }}
     <div>
       <label for="{{ form.title.id_for_label }}">Titulo</label>
       {{ form.title }}
@@ -41,8 +41,8 @@
       {{ form.adapter }}
     </div>
     <div>
-      <label for="{{ form.language_code.id_for_label }}">Idioma</label>
-      {{ form.language_code }}
+      <label >Idioma</label>
+      {{ edition.language.code }}
     </div>
     <div>
       <label for="{{ form.publication_year.id_for_label }}">Ano de publicacao</label>
@@ -74,7 +74,7 @@
 
     <div class="actions">
       <button type="submit">Salvar</button>
-      <a href="?apply_defaults=1">Aplicar defaults por idioma</a>
+      <a href="{% url 'frontmatter_template_edit' book_code=edition.work.code language=edition.language.code %}">Editar modelos, fonte e direitos</a>
       <a href="{% url 'frontispiece_preview' edition.id %}">Preview frontispicio</a>
     </div>
   </form>
@@ -87,15 +87,5 @@
 
   <h2>Preview About this edition</h2>
   <pre>{{ about_edition_preview }}</pre>
-  <script>
-    const langSelect = document.getElementById("{{ form.language_code.id_for_label }}");
-    const defaultsInput = document.getElementById("apply_defaults");
-    if (langSelect && defaultsInput) {
-      langSelect.addEventListener("change", () => {
-        defaultsInput.value = "1";
-        langSelect.form.submit();
-      });
-    }
-  </script>
 </body>
 </html>
