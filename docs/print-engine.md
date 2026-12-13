@@ -325,8 +325,20 @@ original image files remain intact. Do not delete operator storage. The
 UICLAP proof is not `READY` or eligible for export, and unsupported provider
 preflight remains fail-closed.
 
-The cover editor keeps front, back and spine text controls separate, preserves
-intentional empty values and provides a browser-based layout estimate. The
+The manual cover editor groups the ordered front, spine and back cards on one
+page. Each card has its own art, text, preview and save actions. The initial
+save seeds defaults; later component saves preserve already saved values in
+other cards, and accept only the active component's uploaded artwork. Switching
+cards with unsaved edits requires saving or discarding those edits.
+The spine inherits the front-title font, including artwork with baked-in
+lettering (choose its reference font in the front card). Spine editing is
+skipped below 50 pages, below 60 pages for UICLAP, and below 80 pages for KDP
+paperback. Only the existing UICLAP stapled rule changes the physical spine
+width to zero; other platforms retain their required spread geometry.
+Suppressed spine text remains in saved settings and prior artwork remains in
+historical builds. Complete-PDF import is optional and unchanged. The final
+review area is on the same page; template and preflight gates are preserved.
+The
 assembly's **Autoajustar textos** command changes only unsaved form values,
 limits its calculated size reduction, and can be undone. It does not certify
 clipping, source resolution, barcode placement, font licensing or PDF/X. The

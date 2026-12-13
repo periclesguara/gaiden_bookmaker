@@ -48,34 +48,55 @@ def _cover_stage(data):
     )
 
 
-def _cover_stage_post_data(request, edition):
-    """Keep fields from later, hidden stages from blocking the current save."""
-    future_prefixes = {
-        "front": ("back_", "spine_"),
-        "back": ("spine_",),
-    }.get(_cover_stage(request.POST), ())
-    if not future_prefixes:
-        return request.POST
+def _cover_field_stage(name):
+    if name.startswith("spine_"):
+        return "spine"
+    if name.startswith("back_") or name in {"approve_empty_back", "cover_font_family"}:
+        return "back"
+    if name in {"spine", "template", "allow_empty_areas", "minimum_dpi", "save_mode"}:
+        return "montage"
+    return "front"
 
+
+def _cover_stage_post_data(request, edition):
+    """Preserve saved components when saving a different panel."""
+    stage = _cover_stage(request.POST)
+    if stage == "montage":
+        return request.POST
     data = request.POST.copy()
     saved = edition.cover_settings or {}
-    file_fields = {"cover_image", "back_image", "spine_image", "template"}
     for name, field in CoverDesignForm.base_fields.items():
-        if name in file_fields or not name.startswith(future_prefixes):
+        if name in {"cover_image", "back_image", "spine_image", "template", "save_mode"} or _cover_field_stage(name) == stage:
             continue
-        try:
-            field.clean(data.get(name))
-        except ValidationError:
-            replacement = saved.get(name, field.initial)
-            if callable(replacement):
-                replacement = replacement()
-            if replacement is None:
-                data.pop(name, None)
-            elif isinstance(replacement, bool):
-                data[name] = "on" if replacement else ""
-            else:
-                data[name] = str(replacement)
+        if name in saved:
+            replacement = saved[name]
+        else:
+            try:
+                field.clean(data.get(name))
+                continue
+            except ValidationError:
+                replacement = field.initial
+        if callable(replacement):
+            replacement = replacement()
+        if replacement is None:
+            data.pop(name, None)
+        elif isinstance(replacement, bool):
+            data[name] = "on" if replacement else ""
+        else:
+            data[name] = str(replacement)
     return data
+
+
+def _cover_stage_files(request):
+    stage = request.POST.get("current_stage")
+    if stage not in {"front", "spine", "back"}:
+        return request.FILES
+    files = request.FILES.copy()
+    owned = {"front": "cover_image", "spine": "spine_image", "back": "back_image"}
+    for name in ("cover_image", "spine_image", "back_image", "template"):
+        if name != owned[stage]:
+            files.pop(name, None)
+    return files
 
 
 @lru_cache(maxsize=len(COVER_PREVIEW_FONTS))
@@ -331,6 +352,7 @@ def cover_dashboard(request, pk):
             services.estimated_cover_geometry(edition, interior.page_count) if interior else {}
         )
     ))
+    skip_spine_editor = bool(interior and not services.spine_editor_available(edition, interior.page_count))
     panel_width_in = (
         Decimal(str(geometry["trim_width_in"])) + Decimal(str(geometry["bleed_in"]))
         if geometry else None
@@ -365,8 +387,7 @@ def cover_dashboard(request, pk):
     ):
         if design_initial.get(field_name) not in professional_fonts:
             design_initial[field_name] = design_initial["cover_font_family"]
-    if design_initial.get("spine_font_family") not in professional_fonts:
-        design_initial["spine_font_family"] = design_initial["cover_font_family"]
+    design_initial["spine_font_family"] = design_initial["front_title_font_family"]
     for key, label, size, y in BACK_COVER_ELEMENTS:
         prefix = f"back_element_{key}"
         defaults = {"font_family": design_initial["cover_font_family"], "font_size_pt": size,
@@ -378,7 +399,7 @@ def cover_dashboard(request, pk):
             design_initial.setdefault(f"{prefix}_{suffix}", value)
     design_initial["save_mode"] = "draft"
     design_form = CoverDesignForm(initial=design_initial)
-    if stapled_uiclap:
+    if skip_spine_editor:
         design_form.fields["spine_image"].widget.attrs["disabled"] = True
     back_elements = [{"key": key, "label": label, "prefix": f"back_element_{key}",
                       "fields": [design_form[f"back_element_{key}_{suffix}"] for suffix in
@@ -411,6 +432,7 @@ def cover_dashboard(request, pk):
         "back_elements": back_elements,
         "cover_mode": edition.cover_mode,
         "stapled_uiclap": stapled_uiclap,
+        "skip_spine_editor": skip_spine_editor,
         "cover_font_faces": cover_font_faces,
     })
 
@@ -560,7 +582,7 @@ def action(request, pk, action):
         elif action == "design_cover":
             requested_tab = request.POST.get("continue_to", "")
             cover_stage = _cover_stage(request.POST)
-            form = CoverDesignForm(_cover_stage_post_data(request, edition), request.FILES)
+            form = CoverDesignForm(_cover_stage_post_data(request, edition), _cover_stage_files(request))
             if not form.is_valid():
                 if form.cleaned_data:
                     services.save_cover_draft_fields(edition, form.cleaned_data)
