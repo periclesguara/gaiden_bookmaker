@@ -45,14 +45,8 @@
 
 <section>
   <h2>Editor de capa por etapas</h2>
-  <p>Edite separadamente capa, contracapa e lombada. Em cada etapa, use uma imagem de fundo e arraste os campos para organizar o espaço. A visualização completa e a tipografia ficam somente em <strong>Montagem da capa</strong>.</p>
-  <nav class="cover-editor-tabs" role="tablist" aria-label="Partes da capa">
-    <button type="button" role="tab" aria-selected="false" data-cover-tab="automatic">Capa automática</button>
-    <button type="button" class="active" role="tab" aria-selected="true" data-cover-tab="front">Capa</button>
-    <button type="button" role="tab" aria-selected="false" data-cover-tab="back">Contracapa</button>
-    <button type="button" role="tab" aria-selected="false" data-cover-tab="spine">Lombada</button>
-    <button type="button" role="tab" aria-selected="false" data-cover-tab="montage">Montagem da capa</button>
-  </nav>
+  <p>Edite e salve os componentes nesta mesma página. A montagem final reúne capa, lombada e contracapa para conferência.</p>
+  <p><button type="button" data-cover-tab="automatic" aria-expanded="false">Importar capa completa em PDF (opcional)</button></p>
   {% if latest_visual %}<p class="quality-good"><strong>Rascunho retomado:</strong> v{{ latest_visual.version }} · lombada “{{ saved_design.spine_text|default:edition.name }}”. Alterações só criam outra versão quando você clicar em salvar.</p>{% endif %}
   {% if request.GET.saved == 'draft' %}<p class="quality-good" role="status"><strong>Rascunho salvo.</strong> A etapa anterior foi gravada; continue trabalhando na aba aberta.</p>{% endif %}
   {% if request.GET.saved == 'partial' %}<p class="quality-good" role="status"><strong>Trabalho preservado.</strong> Os campos válidos permanecem salvos; corrija somente o campo indicado acima.</p>{% endif %}
@@ -67,12 +61,15 @@
     {% if edition.cover_mode == 'automatic_pdf' and cover %}<p class="quality-good"><strong>PDF configurado registrado.</strong> Contracapa e lombada não são necessárias neste fluxo.</p>{% endif %}
   </section>
   <div class="cover-studio cover-studio-pro">
-    <form id="cover-design-form" method="post" enctype="multipart/form-data" action="{% url 'printbook:action' edition.pk 'design_cover' %}">
+    <form id="cover-design-form" data-skip-spine="{% if skip_spine_editor %}yes{% else %}no{% endif %}" method="post" enctype="multipart/form-data" action="{% url 'printbook:action' edition.pk 'design_cover' %}">
       {% csrf_token %}
       <input type="hidden" name="continue_to" value="">
       <input type="hidden" name="current_stage" value="front">
-      <aside class="cover-editor-panel cover-editor-left">
-      <h3>Imagens de fundo</h3>
+      <section class="cover-workflow-stage">
+        <h3><button type="button" data-cover-tab="front" class="active" aria-expanded="true" aria-controls="cover-stage-front">1. Capa frontal</button></h3>
+        <div id="cover-stage-front" data-cover-tab-panel="front">
+          <div class="cover-component-grid">
+            <div class="cover-component-controls">
       <fieldset data-cover-tab-panel="front">
         <legend>Imagem de fundo da capa</legend>
         <div class="cover-image-picker">{{ design_form.cover_image.label_tag }} {{ design_form.cover_image }}<small>{{ design_form.cover_image.help_text }}</small><strong>Formatos aceitos: PNG ou JPEG.</strong></div>
@@ -89,58 +86,12 @@
         <p class="range-control">{{ design_form.overlay_opacity.label_tag }} {{ design_form.overlay_opacity }} <output data-output="overlay_opacity">0%</output></p>
         <div class="image-actions"><button type="button" data-image-action="center">Centralizar</button><button type="button" data-image-action="contain">Ajustar</button><button type="button" data-image-action="cover">Preencher</button><button type="button" data-image-action="reset">Restaurar</button></div>
       </fieldset>
-      <fieldset data-cover-tab-panel="back" hidden>
-        <legend>Arte da contracapa</legend>
-        <p>{{ design_form.back_image.label_tag }} {{ design_form.back_image }}<small>{{ design_form.back_image.help_text }}</small></p>
-        <p>{{ design_form.back_image_fit.label_tag }} {{ design_form.back_image_fit }}</p>
-        <p>{{ design_form.back_image_zoom.label_tag }} {{ design_form.back_image_zoom }}</p>
-        <div class="cover-control-grid">
-          <p>{{ design_form.back_image_x.label_tag }} {{ design_form.back_image_x }}</p><p>{{ design_form.back_image_y.label_tag }} {{ design_form.back_image_y }}</p>
-          <p>{{ design_form.back_image_offset_x_mm.label_tag }} {{ design_form.back_image_offset_x_mm }}</p><p>{{ design_form.back_image_offset_y_mm.label_tag }} {{ design_form.back_image_offset_y_mm }}</p>
-          <p>{{ design_form.back_image_rotation_deg.label_tag }} {{ design_form.back_image_rotation_deg }}</p>
-        </div>
-      </fieldset>
-      <fieldset data-cover-tab-panel="spine" hidden>
-        <legend>Imagem de fundo da lombada</legend>
-        {% if stapled_uiclap %}
-        <p class="quality-warning"><strong>Regra automática de saída.</strong> Esta edição UICLAP possui menos de 60 páginas e será produzida sem lombada. Você ainda pode ajustar e salvar esta etapa para reutilizar a configuração, mas a lombada não será renderizada neste arquivo.</p>
-        {% endif %}
-        <p>{{ design_form.spine_image.label_tag }} {{ design_form.spine_image }}<small>{{ design_form.spine_image.help_text }}</small></p>
-        <p>{{ design_form.spine_image_fit.label_tag }} {{ design_form.spine_image_fit }}</p>
-        <p>{{ design_form.spine_image_zoom.label_tag }} {{ design_form.spine_image_zoom }}</p>
-        <div class="cover-control-grid"><p>{{ design_form.spine_image_x.label_tag }} {{ design_form.spine_image_x }}</p><p>{{ design_form.spine_image_y.label_tag }} {{ design_form.spine_image_y }}</p></div>
-      </fieldset>
-      <div data-cover-tab-panel="montage" hidden>
-        <p class="front-text-switch">{{ design_form.allow_empty_areas }} {{ design_form.allow_empty_areas.label_tag }}</p>
-        <p>{{ design_form.minimum_dpi.label_tag }} {{ design_form.minimum_dpi }}</p>
-        <div id="front-image-quality" class="cover-image-status">Frente: carregue uma imagem para medir o DPI efetivo.</div>
-        <div id="back-image-quality" class="cover-image-status">Contracapa: opcional.</div>
-      </div>
-      </aside>
-      <aside class="cover-editor-panel cover-editor-right">
-      <fieldset class="cover-section-spine" data-cover-tab-panel="spine" hidden>
-        <legend>Tipografia da lombada</legend>
-        {% if stapled_uiclap %}
-        <p class="quality-warning">A regra UICLAP abaixo de 60 páginas define largura de lombada igual a zero. Os textos existentes permanecem preservados no projeto, mas esta edição não os imprime.</p>
-        {% endif %}
-        {{ design_form.spine_text }}
-        <p>{{ design_form.spine_title.label_tag }} {{ design_form.spine_title }}</p>
-        <p>{{ design_form.spine_author.label_tag }} {{ design_form.spine_author }}</p>
-        <p>{{ design_form.spine_publisher.label_tag }} {{ design_form.spine_publisher }}</p>
-        <div class="cover-control-grid"><p>{{ design_form.spine_font_family.label_tag }} {{ design_form.spine_font_family }}</p><p>{{ design_form.spine_font_size_pt.label_tag }} {{ design_form.spine_font_size_pt }}</p><p>{{ design_form.spine_font_weight.label_tag }} {{ design_form.spine_font_weight }}</p><p>{{ design_form.spine_color.label_tag }} {{ design_form.spine_color }}</p><p>{{ design_form.spine_letter_spacing_pt.label_tag }} {{ design_form.spine_letter_spacing_pt }}</p><p>{{ design_form.spine_rotation.label_tag }} {{ design_form.spine_rotation }}</p><p>{{ design_form.spine_text_x_percent.label_tag }} {{ design_form.spine_text_x_percent }}</p><p>{{ design_form.spine_text_y_percent.label_tag }} {{ design_form.spine_text_y_percent }}</p><p>{{ design_form.spine_offset_x_mm.label_tag }} {{ design_form.spine_offset_x_mm }}</p><p>{{ design_form.spine_offset_y_mm.label_tag }} {{ design_form.spine_offset_y_mm }}</p><p>{{ design_form.spine_edge_safe_mm.label_tag }} {{ design_form.spine_edge_safe_mm }}</p></div>
-        <button type="button" data-rotate-spine>Girar sentido da lombada ↻</button>
-        <p class="cover-section-help">O sentido de leitura é mostrado na prévia. Arraste o bloco para posicionar o texto.</p>
-        <div data-quick-color-field="spine_color" data-color-label="texto da lombada"></div>
-        <div class="panel-layout-stage spine-layout-stage" data-layout-stage="spine" aria-label="Área de organização da lombada">
-          <img class="cover-live-image" data-cover-spine-image{% if latest_visual.files.spine_image %} src="{% url 'printbook:cover_spine_source_image' latest_visual.pk %}"{% endif %} alt="Imagem de fundo da lombada">
-          <button type="button" class="floating-cover-field floating-spine-copy" data-floating-field="spine" data-x-field="spine_text_x_percent" data-y-field="spine_text_y_percent" data-cover-spine></button>
-        </div>
-        <p class="cover-section-help">Arraste o texto para posicioná-lo sobre a imagem da lombada.</p>
-        <p id="spine-fit-status" class="cover-image-status">Ajuste calculado conforme a lombada e a paginação.</p>
-      </fieldset>
+            </div>
+            <div class="cover-component-controls">
       <fieldset id="textos-frente" class="cover-section-front" data-cover-tab-panel="front">
         <legend>Textos da frente</legend>
         <p class="cover-section-help">Ative os cinco campos quando a arte enviada ainda não contém os textos. Título, subtítulo, autor, língua e editora podem ser diagramados separadamente dentro da área segura.</p>
+        <p>{{ design_form.front_title_font_family.label_tag }} {{ design_form.front_title_font_family }}<small>Selecione a fonte do título, mesmo se a arte já tiver letras; a lombada herda esta família.</small></p>
         <p class="front-text-switch">{{ design_form.add_front_text }} {{ design_form.add_front_text.label_tag }}</p>
         <div id="front-text-fields" hidden>
           <div class="layout-preset-control">
@@ -159,7 +110,7 @@
           <fieldset class="front-element-typography">
             <legend>Tipografia e cores dos textos</legend>
             <p class="cover-section-help">Cada elemento pode usar sua própria fonte editorial e sua própria cor. A amostra na página muda imediatamente.</p>
-            <div class="element-type-row"><strong>Título</strong><output class="element-font-preview" data-font-preview="front_title">Manual de Epicteto</output><p>{{ design_form.front_title_font_family.label_tag }} {{ design_form.front_title_font_family }}</p><p>{{ design_form.front_title_font_size_pt.label_tag }} {{ design_form.front_title_font_size_pt }}</p><p>{{ design_form.front_title_weight.label_tag }} {{ design_form.front_title_weight }}</p><p>{{ design_form.front_title_style.label_tag }} {{ design_form.front_title_style }}</p><p>{{ design_form.front_title_letter_spacing_pt.label_tag }} {{ design_form.front_title_letter_spacing_pt }}</p><p>{{ design_form.front_title_color.label_tag }} {{ design_form.front_title_color }}</p></div>
+            <div class="element-type-row"><strong>Título</strong><output class="element-font-preview" data-font-preview="front_title">Manual de Epicteto</output><p>{{ design_form.front_title_font_size_pt.label_tag }} {{ design_form.front_title_font_size_pt }}</p><p>{{ design_form.front_title_weight.label_tag }} {{ design_form.front_title_weight }}</p><p>{{ design_form.front_title_style.label_tag }} {{ design_form.front_title_style }}</p><p>{{ design_form.front_title_letter_spacing_pt.label_tag }} {{ design_form.front_title_letter_spacing_pt }}</p><p>{{ design_form.front_title_color.label_tag }} {{ design_form.front_title_color }}</p></div>
             <div class="element-type-row"><strong>Subtítulo</strong><output class="element-font-preview" data-font-preview="front_subtitle">Encheirídion</output><p>{{ design_form.front_subtitle_font_family.label_tag }} {{ design_form.front_subtitle_font_family }}</p><p>{{ design_form.front_subtitle_font_size_pt.label_tag }} {{ design_form.front_subtitle_font_size_pt }}</p><p>{{ design_form.front_subtitle_weight.label_tag }} {{ design_form.front_subtitle_weight }}</p><p>{{ design_form.front_subtitle_style.label_tag }} {{ design_form.front_subtitle_style }}</p><p>{{ design_form.front_subtitle_letter_spacing_pt.label_tag }} {{ design_form.front_subtitle_letter_spacing_pt }}</p><p>{{ design_form.front_subtitle_color.label_tag }} {{ design_form.front_subtitle_color }}</p></div>
             <div class="element-type-row"><strong>Autor</strong><output class="element-font-preview" data-font-preview="front_author">Epicteto de Hierápolis</output><p>{{ design_form.front_author_font_family.label_tag }} {{ design_form.front_author_font_family }}</p><p>{{ design_form.front_author_font_size_pt.label_tag }} {{ design_form.front_author_font_size_pt }}</p><p>{{ design_form.front_author_weight.label_tag }} {{ design_form.front_author_weight }}</p><p>{{ design_form.front_author_style.label_tag }} {{ design_form.front_author_style }}</p><p>{{ design_form.front_author_letter_spacing_pt.label_tag }} {{ design_form.front_author_letter_spacing_pt }}</p><p>{{ design_form.front_author_color.label_tag }} {{ design_form.front_author_color }}</p></div>
             <div class="element-type-row"><strong>Língua</strong><output class="element-font-preview" data-font-preview="front_language">Português (Brasil)</output><p>{{ design_form.front_language_font_family.label_tag }} {{ design_form.front_language_font_family }}</p><p>{{ design_form.front_language_font_size_pt.label_tag }} {{ design_form.front_language_font_size_pt }}</p><p>{{ design_form.front_language_weight.label_tag }} {{ design_form.front_language_weight }}</p><p>{{ design_form.front_language_style.label_tag }} {{ design_form.front_language_style }}</p><p>{{ design_form.front_language_letter_spacing_pt.label_tag }} {{ design_form.front_language_letter_spacing_pt }}</p><p>{{ design_form.front_language_color.label_tag }} {{ design_form.front_language_color }}</p></div>
@@ -196,6 +147,81 @@
           <input type="hidden" name="accent_color" value="{{ design_form.accent_color.value|default:'#D4A24C' }}">
         </div>
       </fieldset>
+      <input type="hidden" name="background_color" value="{{ design_form.background_color.value|default:'#1F2937' }}">
+            </div>
+          </div>
+      <div class="cover-stage-actions" data-cover-tab-panel="front">
+        <span data-unsaved-status role="status">A capa atual está salva.</span>
+        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="front" {% if not interior or source_error %}disabled{% endif %}>Salvar capa</button>
+        <button type="submit" name="save_mode" value="draft" data-save-next="{% if skip_spine_editor %}back{% else %}spine{% endif %}" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para {% if skip_spine_editor %}Contracapa{% else %}Lombada{% endif %} →</button>
+      </div>
+        </div>
+      </section>
+      {% if skip_spine_editor %}<p class="quality-good cover-stage-skipped">2. Lombada dispensada para a paginação e o perfil atuais. A largura física exigida pelo template será preservada.</p>{% endif %}
+      <section class="cover-workflow-stage"{% if skip_spine_editor %} hidden{% endif %}>
+        <h3><button type="button" data-cover-tab="spine" class="" aria-expanded="false" aria-controls="cover-stage-spine">2. Lombada</button></h3>
+        <div id="cover-stage-spine" data-cover-tab-panel="spine" hidden>
+          <div class="cover-component-grid">
+            <div class="cover-component-controls">
+      <fieldset data-cover-tab-panel="spine" hidden>
+        <legend>Imagem de fundo da lombada</legend>
+        {% if stapled_uiclap %}
+        <p class="quality-warning"><strong>Regra automática de saída.</strong> Esta edição UICLAP possui menos de 60 páginas e será produzida sem lombada. Você ainda pode ajustar e salvar esta etapa para reutilizar a configuração, mas a lombada não será renderizada neste arquivo.</p>
+        {% endif %}
+        <p>{{ design_form.spine_image.label_tag }} {{ design_form.spine_image }}<small>{{ design_form.spine_image.help_text }}</small></p>
+        <p>{{ design_form.spine_image_fit.label_tag }} {{ design_form.spine_image_fit }}</p>
+        <p>{{ design_form.spine_image_zoom.label_tag }} {{ design_form.spine_image_zoom }}</p>
+        <div class="cover-control-grid"><p>{{ design_form.spine_image_x.label_tag }} {{ design_form.spine_image_x }}</p><p>{{ design_form.spine_image_y.label_tag }} {{ design_form.spine_image_y }}</p></div>
+      </fieldset>
+            </div>
+            <div class="cover-component-controls">
+      <fieldset class="cover-section-spine" data-cover-tab-panel="spine" hidden>
+        <legend>Tipografia da lombada</legend>
+        {% if stapled_uiclap %}
+        <p class="quality-warning">A regra UICLAP abaixo de 60 páginas define largura de lombada igual a zero. Os textos existentes permanecem preservados no projeto, mas esta edição não os imprime.</p>
+        {% endif %}
+        {{ design_form.spine_text }}
+        <p>{{ design_form.spine_title.label_tag }} {{ design_form.spine_title }}</p>
+        <p>{{ design_form.spine_author.label_tag }} {{ design_form.spine_author }}</p>
+        <p>{{ design_form.spine_publisher.label_tag }} {{ design_form.spine_publisher }}</p>
+        <div class="cover-control-grid"><p>{{ design_form.spine_font_family.as_hidden }}Fonte herdada do título da capa. <output data-inherited-spine-font></output></p><p>{{ design_form.spine_font_size_pt.label_tag }} {{ design_form.spine_font_size_pt }}</p><p>{{ design_form.spine_font_weight.label_tag }} {{ design_form.spine_font_weight }}</p><p>{{ design_form.spine_color.label_tag }} {{ design_form.spine_color }}</p><p>{{ design_form.spine_letter_spacing_pt.label_tag }} {{ design_form.spine_letter_spacing_pt }}</p><p>{{ design_form.spine_rotation.label_tag }} {{ design_form.spine_rotation }}</p><p>{{ design_form.spine_text_x_percent.label_tag }} {{ design_form.spine_text_x_percent }}</p><p>{{ design_form.spine_text_y_percent.label_tag }} {{ design_form.spine_text_y_percent }}</p><p>{{ design_form.spine_offset_x_mm.label_tag }} {{ design_form.spine_offset_x_mm }}</p><p>{{ design_form.spine_offset_y_mm.label_tag }} {{ design_form.spine_offset_y_mm }}</p><p>{{ design_form.spine_edge_safe_mm.label_tag }} {{ design_form.spine_edge_safe_mm }}</p></div>
+        <button type="button" data-rotate-spine>Girar sentido da lombada ↻</button>
+        <p class="cover-section-help">O sentido de leitura é mostrado na prévia. Arraste o bloco para posicionar o texto.</p>
+        <div data-quick-color-field="spine_color" data-color-label="texto da lombada"></div>
+        <div class="panel-layout-stage spine-layout-stage" data-layout-stage="spine" aria-label="Área de organização da lombada">
+          <img class="cover-live-image" data-cover-spine-image{% if latest_visual.files.spine_image %} src="{% url 'printbook:cover_spine_source_image' latest_visual.pk %}"{% endif %} alt="Imagem de fundo da lombada">
+          <button type="button" class="floating-cover-field floating-spine-copy" data-floating-field="spine" data-x-field="spine_text_x_percent" data-y-field="spine_text_y_percent" data-cover-spine></button>
+        </div>
+        <p class="cover-section-help">Arraste o texto para posicioná-lo sobre a imagem da lombada.</p>
+        <p id="spine-fit-status" class="cover-image-status">Ajuste calculado conforme a lombada e a paginação.</p>
+      </fieldset>
+            </div>
+          </div>
+      <div class="cover-stage-actions" data-cover-tab-panel="spine" hidden>
+        <span data-unsaved-status role="status">{% if stapled_uiclap %}Configuração da lombada preservada; a saída UICLAP será automática e sem lombada.{% else %}A lombada atual está salva.{% endif %}</span>
+        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="spine" {% if not interior or source_error %}disabled{% endif %}>Salvar lombada</button>
+        <button type="submit" name="save_mode" value="draft" data-save-next="back" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para Contracapa →</button>
+      </div>
+        </div>
+      </section>
+      <section class="cover-workflow-stage">
+        <h3><button type="button" data-cover-tab="back" class="" aria-expanded="false" aria-controls="cover-stage-back">3. Contracapa</button></h3>
+        <div id="cover-stage-back" data-cover-tab-panel="back" hidden>
+          <div class="cover-component-grid">
+            <div class="cover-component-controls">
+      <fieldset data-cover-tab-panel="back" hidden>
+        <legend>Arte da contracapa</legend>
+        <p>{{ design_form.back_image.label_tag }} {{ design_form.back_image }}<small>{{ design_form.back_image.help_text }}</small></p>
+        <p>{{ design_form.back_image_fit.label_tag }} {{ design_form.back_image_fit }}</p>
+        <p>{{ design_form.back_image_zoom.label_tag }} {{ design_form.back_image_zoom }}</p>
+        <div class="cover-control-grid">
+          <p>{{ design_form.back_image_x.label_tag }} {{ design_form.back_image_x }}</p><p>{{ design_form.back_image_y.label_tag }} {{ design_form.back_image_y }}</p>
+          <p>{{ design_form.back_image_offset_x_mm.label_tag }} {{ design_form.back_image_offset_x_mm }}</p><p>{{ design_form.back_image_offset_y_mm.label_tag }} {{ design_form.back_image_offset_y_mm }}</p>
+          <p>{{ design_form.back_image_rotation_deg.label_tag }} {{ design_form.back_image_rotation_deg }}</p>
+        </div>
+      </fieldset>
+            </div>
+            <div class="cover-component-controls">
       <fieldset id="textos-contracapa" class="cover-section-back" data-cover-tab-panel="back" hidden>
         <legend>Textos da contracapa</legend>
         <p class="cover-section-help">Preencha somente os blocos que deseja imprimir. A prévia é atualizada enquanto você escreve.</p>
@@ -222,7 +248,6 @@
         </div>
         <p class="cover-section-help">Arraste cada texto para posicioná-lo. Para usar apenas a imagem, marque a aprovação sem texto.</p>
       </fieldset>
-      <input type="hidden" name="background_color" value="{{ design_form.background_color.value|default:'#1F2937' }}">
       <fieldset class="cover-section-back-palette" data-cover-tab-panel="back" hidden>
         <legend>Paleta da contracapa</legend>
         <p>{{ design_form.back_palette.label_tag }} {{ design_form.back_palette }}</p>
@@ -236,9 +261,31 @@
         <div data-quick-color-field="back_text_color" data-color-label="texto da contracapa"></div>
         <div data-quick-color-field="back_accent_color" data-color-label="destaque da contracapa"></div>
       </fieldset>
+            </div>
+          </div>
+      <div class="cover-stage-actions" data-cover-tab-panel="back" hidden>
+        <span data-unsaved-status role="status">A contracapa atual está salva.</span>
+        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="back" {% if not interior or source_error %}disabled{% endif %}>Salvar contracapa</button>
+        <button type="submit" name="save_mode" value="draft" data-save-next="montage" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para Conferência →</button>
+      </div>
+        </div>
+      </section>
+      <section class="cover-workflow-stage">
+        <h3><button type="button" data-cover-tab="montage" class="" aria-expanded="false" aria-controls="cover-stage-montage">Conferir e exportar a montagem</button></h3>
+        <div id="cover-stage-montage" data-cover-tab-panel="montage" hidden>
+          <div class="cover-component-grid">
+            <div class="cover-component-controls">
+      <div data-cover-tab-panel="montage" hidden>
+        <p class="front-text-switch">{{ design_form.allow_empty_areas }} {{ design_form.allow_empty_areas.label_tag }}</p>
+        <p>{{ design_form.minimum_dpi.label_tag }} {{ design_form.minimum_dpi }}</p>
+        <div id="front-image-quality" class="cover-image-status">Frente: carregue uma imagem para medir o DPI efetivo.</div>
+        <div id="back-image-quality" class="cover-image-status">Contracapa: opcional.</div>
+      </div>
+            </div>
+            <div class="cover-component-controls">
       <fieldset class="cover-section-typography" data-cover-tab-panel="montage" hidden>
         <legend>Tipografia da montagem</legend>
-        <p class="cover-section-help">Estes valores são enviados ao LuaLaTeX e entram no PDF final. A família escolhida vale para capa e contracapa; a lombada pode acompanhar ou usar sua seleção própria.</p>
+        <p class="cover-section-help">Estes valores são enviados ao LuaLaTeX e entram no PDF final. A lombada usa a família do título da capa frontal.</p>
         <div class="cover-font-sample" data-cover-font-sample>
           <span>AMOSTRA EDITORIAL</span>
           <strong>O Ofício de Fazer Livros</strong>
@@ -256,24 +303,12 @@
         <button type="submit" name="save_mode" value="final" class="button-final" {% if not interior or source_error or stapled_uiclap %}disabled{% endif %}>Salvar capa final</button>
         {% if stapled_uiclap %}<p>Esta montagem grampeada só pode ser salva como rascunho.</p>{% endif %}
       </div>
-      </aside>
-      <div class="cover-stage-actions" data-cover-tab-panel="front">
-        <span data-unsaved-status role="status">A capa atual está salva.</span>
-        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="front" {% if not interior or source_error %}disabled{% endif %}>Salvar capa</button>
-        <button type="submit" name="save_mode" value="draft" data-save-next="back" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para Contracapa →</button>
-      </div>
-      <div class="cover-stage-actions" data-cover-tab-panel="back" hidden>
-        <span data-unsaved-status role="status">A contracapa atual está salva.</span>
-        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="back" {% if not interior or source_error %}disabled{% endif %}>Salvar contracapa</button>
-        <button type="submit" name="save_mode" value="draft" data-save-next="spine" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para Lombada →</button>
-      </div>
-      <div class="cover-stage-actions" data-cover-tab-panel="spine" hidden>
-        <span data-unsaved-status role="status">{% if stapled_uiclap %}Configuração da lombada preservada; a saída UICLAP será automática e sem lombada.{% else %}A lombada atual está salva.{% endif %}</span>
-        <button type="submit" name="save_mode" value="draft" class="secondary" data-save-next="spine" {% if not interior or source_error %}disabled{% endif %}>Salvar lombada</button>
-        <button type="submit" name="save_mode" value="draft" data-save-next="montage" {% if not interior or source_error %}disabled{% endif %}>Salvar e seguir para Montagem →</button>
-      </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </form>
-    <div class="cover-simulator" data-cover-tab-panel="montage" hidden data-trim="{{ edition.trim }}" data-cover-font="{{ edition.typography.font }}" data-panel-width="{{ panel_width_in|default:'' }}" data-panel-height="{% if geometry %}{{ geometry.spread_height_in }}{% endif %}" data-trim-width="{% if geometry %}{{ geometry.trim_width_in }}{% endif %}" data-trim-height="{% if geometry %}{{ geometry.trim_height_in }}{% endif %}" data-bleed="{% if geometry %}{{ geometry.bleed_in }}{% endif %}" data-spine="{% if geometry %}{{ geometry.spine_width_in }}{% endif %}" data-barcode-mode="{{ edition.barcode_mode }}" data-no-spine="{% if stapled_uiclap %}yes{% else %}no{% endif %}" data-spine-allowed="{% if geometry.spine_text_allowed %}yes{% else %}no{% endif %}">
+    <div class="cover-simulator" data-cover-tab-panel="montage" hidden data-trim="{{ edition.trim }}" data-cover-font="{{ edition.typography.font }}" data-panel-width="{{ panel_width_in|default:'' }}" data-panel-height="{% if geometry %}{{ geometry.spread_height_in }}{% endif %}" data-trim-width="{% if geometry %}{{ geometry.trim_width_in }}{% endif %}" data-trim-height="{% if geometry %}{{ geometry.trim_height_in }}{% endif %}" data-bleed="{% if geometry %}{{ geometry.bleed_in }}{% endif %}" data-spine="{% if geometry %}{{ geometry.spine_width_in }}{% endif %}" data-barcode-mode="{{ edition.barcode_mode }}" data-no-spine="{% if stapled_uiclap %}yes{% else %}no{% endif %}" data-skip-spine="{% if skip_spine_editor %}yes{% else %}no{% endif %}" data-spine-allowed="{% if geometry.spine_text_allowed and not skip_spine_editor %}yes{% else %}no{% endif %}">
       <div class="simulator-toolbar">
         <button type="button" id="auto-fit-cover">Autoajustar textos</button>
         <button type="button" data-history="undo" title="Desfazer">↶</button><button type="button" data-history="redo" title="Refazer">↷</button>
@@ -368,6 +403,7 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
 .front-element-typography{background:#fffdf8!important;border-color:#c8a66a!important}.element-type-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;margin:10px 0;padding:14px;border:1px solid #e5ddd1;border-radius:9px;background:#fff}.element-type-row>strong{grid-column:1/-1;font-size:17px;color:#5b3b24}.element-font-preview{display:block;grid-column:1/-1;min-height:44px;padding:12px 14px;border:1px solid #d9c8ae;border-radius:7px;background:#fff;color:#241f1a;font-size:27px;line-height:1.15;text-align:center;overflow-wrap:anywhere;transition:color .15s ease,font-family .15s ease,font-weight .15s ease,font-style .15s ease}.element-type-row p{margin:0}.element-type-row p:first-of-type{grid-column:span 2}.element-type-row label{display:block;font-size:11px;color:#666}.element-type-row input,.element-type-row select{width:100%}.element-type-row input[type=color]{height:40px;padding:2px;border:1px solid #b7aa99;border-radius:6px;background:#fff}.fixed-color-palette{grid-column:1/-1;padding-top:4px}.fixed-color-palette>strong{display:block;margin-bottom:8px;font-size:12px;color:#5b3b24}.fixed-color-families{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.fixed-color-family{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px;border:1px solid #e5ddd1;border-radius:7px;background:#faf8f4}.fixed-color-family>span{grid-column:1/-1;font-size:10px;font-weight:700;color:#62594f;text-align:center}.fixed-color-swatch{display:block;width:100%;min-width:24px;aspect-ratio:1;border:2px solid #fff;border-radius:5px;padding:0;box-shadow:0 0 0 1px #a89e91;cursor:pointer}.fixed-color-swatch:hover,.fixed-color-swatch:focus-visible{transform:scale(1.08);box-shadow:0 0 0 3px #285f94}.fixed-color-swatch.active{box-shadow:0 0 0 3px #d4a24c,0 0 0 5px #5b3b24}@media(max-width:700px){.element-type-row{grid-template-columns:1fr}.element-type-row p:first-of-type,.element-type-row>strong,.element-font-preview,.fixed-color-palette{grid-column:1}.fixed-color-families{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .layout-preset-control{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 10px;align-items:end;margin:0 0 16px;padding:14px;border:1px solid #c8a66a;border-radius:10px;background:#fff8e8}.layout-preset-control p{margin:0}.layout-preset-control label{display:block;font-weight:800}.layout-preset-control select{width:100%}.layout-preset-control button{white-space:nowrap;background:#6b4423}.layout-preset-control small,.layout-preset-control strong{grid-column:1/-1}.layout-preset-control strong{min-height:1.2em;color:#285f94;font-size:12px}@media(max-width:600px){.layout-preset-control{grid-template-columns:1fr}.layout-preset-control button{width:100%}}
 .cover-copy-field{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:start}.cover-copy-field>label,.cover-copy-field>small{grid-column:1/-1}.cover-copy-field>input,.cover-copy-field>textarea{width:100%;max-width:none}.cover-copy-field>[data-clear-field]{background:#8f2f24;padding:8px 11px;min-width:72px}.cover-copy-field>[data-clear-field]:hover,.cover-copy-field>[data-clear-field]:focus-visible{background:#6f2119}
+.cover-studio-pro,.cover-studio-pro:not(.montage-active){display:block}.cover-studio-pro>form{display:block}.cover-workflow-stage{border:1px solid #d9d1c6;border-radius:12px;margin:12px 0;padding:12px;background:#fff}.cover-workflow-stage[hidden]{display:none!important}.cover-workflow-stage h3{margin:0}.cover-workflow-stage h3>button{width:100%;text-align:left;background:#e8e2d8;color:#30363b;font-weight:700}.cover-workflow-stage h3>button.active{background:#285f94;color:white}.cover-component-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;margin:12px 0}.cover-component-controls{min-width:0;padding:10px;background:#f8f6f1;border-radius:8px}.cover-component-controls input,.cover-component-controls select,.cover-component-controls textarea{max-width:100%;box-sizing:border-box}.cover-workflow-stage .cover-stage-actions{position:static;box-shadow:none}.cover-stage-skipped{padding:12px;border:1px solid #d9d1c6;border-radius:8px}.cover-studio-pro .cover-simulator{position:static}.cover-live-spine>img[hidden],.cover-book-spine>img[hidden]{display:none!important}@media(max-width:850px){.cover-component-grid{grid-template-columns:minmax(0,1fr)}}
 </style>
 <script src="{% static 'printbook/cover_autofit.js' %}?v=20261121-1"></script>
 {{ saved_design|json_script:"saved-cover-design" }}
@@ -707,11 +743,11 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
         element.style.textAlign = value('back_text_align') === 'center' ? 'center' : value('back_text_align') === 'justify' ? 'justify' : 'left';
       }
     });
-    const spineCopy = [form.elements.spine_title ? value('spine_title') : value('spine_text'), value('spine_author'), value('spine_publisher')].filter((part) => part.trim()).join(' · ');
+    const spineCopy = simulator.dataset.skipSpine === 'yes' ? '' : [form.elements.spine_title ? value('spine_title') : value('spine_text'), value('spine_author'), value('spine_publisher')].filter((part) => part.trim()).join(' · ');
     all('[data-cover-spine]').forEach((element) => {
       element.textContent = spineCopy;
       element.hidden = !spineCopy;
-      element.style.fontFamily = previewFont(value('spine_font_family'));
+      element.style.fontFamily = previewFont(value('front_title_font_family') || value('cover_font_family'));
       element.style.fontSize = previewSize(element, value('spine_font_size_pt') || 8);
       element.style.fontWeight = value('spine_font_weight') === 'bold' ? '700' : '400';
       element.style.color = value('spine_color') || '#fff';
@@ -727,6 +763,8 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
       element.style.top = `${Number(value('spine_text_y_percent') || 50) + offsetY}%`;
       element.style.transform = `translate(-50%, -50%) rotate(${-Number(value('spine_rotation') || -90)}deg)`;
     });
+    all('[data-inherited-spine-font]').forEach((output) => { output.textContent = value('front_title_font_family') || value('cover_font_family'); });
+    all('.cover-live-spine > img, .cover-book-spine > img').forEach((image) => { image.hidden = simulator.dataset.skipSpine === 'yes'; });
     const artOnly = !addFrontText;
     document.querySelectorAll('.cover-live-front [data-cover-title],.cover-live-front [data-cover-subtitle],.cover-live-front [data-cover-author],.cover-live-front [data-cover-language],.cover-live-front [data-cover-publisher],.cover-book-front [data-cover-title],.cover-book-front [data-cover-subtitle],.cover-book-front [data-cover-author],.cover-book-front [data-cover-language],.cover-book-front [data-cover-publisher]').forEach((element) => {
       element.hidden = artOnly;
@@ -801,7 +839,7 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
       bottom: simulator.dataset.barcodeMode === 'provider' ? 72 : 89,
       items: backItems,
     });
-    const spineCopy = [value('spine_title'), value('spine_author'), value('spine_publisher')].filter((text) => text.trim()).join(' · ');
+    const spineCopy = simulator.dataset.skipSpine === 'yes' ? '' : [value('spine_title'), value('spine_author'), value('spine_publisher')].filter((text) => text.trim()).join(' · ');
     if (!groups.some((group) => group.items.length) && !spineCopy) { fail('Não há textos ativos para ajustar.'); return; }
     try {
       for (const group of groups) {
@@ -950,7 +988,8 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
   bindImage('spine', 'spine_image', '[data-cover-spine-image]');
 
   const activateCoverTab = (tab) => {
-    all('[data-cover-tab]').forEach((button) => { const active = button.dataset.coverTab === tab; button.classList.toggle('active', active); button.setAttribute('aria-selected', active ? 'true' : 'false'); });
+    if (tab === 'spine' && form.dataset?.skipSpine === 'yes') tab = 'back';
+    all('[data-cover-tab]').forEach((button) => { const active = button.dataset.coverTab === tab; button.classList.toggle('active', active); button.setAttribute('aria-expanded', active ? 'true' : 'false'); });
     all('[data-step-cover-tab]').forEach((link) => { link.classList.toggle('active', link.dataset.stepCoverTab === tab); });
     all('[data-cover-tab-panel]').forEach((panel) => { panel.hidden = panel.dataset.coverTabPanel !== tab; });
     form.closest('.cover-studio').classList.toggle('montage-active', tab === 'montage');
@@ -964,12 +1003,23 @@ main{max-width:1600px}.cover-studio-pro{display:grid;grid-template-columns:minma
   };
   all('[data-step-cover-tab]').forEach((link) => link.addEventListener('click', (event) => {
     event.preventDefault();
-    activateCoverTab(link.dataset.stepCoverTab);
+    requestCoverTab(link.dataset.stepCoverTab);
   }));
-  all('[data-cover-tab]').forEach((button) => button.addEventListener('click', () => activateCoverTab(button.dataset.coverTab)));
-  all('[data-next-tab]').forEach((button) => button.addEventListener('click', () => activateCoverTab(button.dataset.nextTab)));
+  all('[data-cover-tab]').forEach((button) => button.addEventListener('click', () => requestCoverTab(button.dataset.coverTab)));
+  all('[data-next-tab]').forEach((button) => button.addEventListener('click', () => requestCoverTab(button.dataset.nextTab)));
   let formDirty = false;
   let formSubmitting = false;
+  const requestCoverTab = (tab) => {
+    if (tab === 'spine' && form.dataset?.skipSpine === 'yes') tab = 'back';
+    if (tab === form.elements.current_stage.value) return;
+    if (!formDirty) { activateCoverTab(tab); return; }
+    if (!window.confirm('Há alterações não salvas. Descartá-las e abrir outra etapa? Use Salvar e seguir para preservá-las.')) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    url.searchParams.delete('saved');
+    formSubmitting = true;
+    window.location.assign(url.href);
+  };
   const unsavedStatuses = all('[data-unsaved-status]');
   const setFormDirty = () => {
     formDirty = true;

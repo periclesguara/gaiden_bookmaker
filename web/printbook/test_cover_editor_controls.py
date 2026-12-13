@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from web.printbook.forms import CoverDesignForm
-from web.printbook.services import approve_automatic_montage, preflight, quality_readiness, workflow_steps
+from web.printbook.services import approve_automatic_montage, preflight, quality_readiness, spine_editor_available, workflow_steps
 
 
 class CoverEditorControlTests(SimpleTestCase):
@@ -408,9 +408,22 @@ if (nodes[0].textContent !== '' || nodes[0].hidden !== true) process.exit(1);
                 model.objects.filter.return_value.first.return_value = None
             export.objects.filter.return_value.exists.return_value = False
             steps = workflow_steps(edition)
-        self.assertEqual([step["label"] for step in steps], ["Configuração", "Miolo", "Capa", "Contracapa", "Lombada", "Preflight", "Exportação"])
-        self.assertEqual([step.get("cover_tab") for step in steps[2:5]], ["front", "back", "spine"])
+        self.assertEqual([step["label"] for step in steps], ["Configuração", "Miolo", "Capa", "Lombada", "Contracapa", "Preflight", "Exportação"])
+        self.assertEqual([step.get("cover_tab") for step in steps[2:5]], ["front", "spine", "back"])
         self.assertEqual(len({step["status"] for step in steps[2:5]}), 1)
+
+    def test_spine_editor_thresholds(self):
+        for platform, minimum in (("ingramspark", 50), ("uiclap", 60), ("amazon_kdp", 80)):
+            edition = SimpleNamespace(platform=platform, binding="paperback")
+            with self.subTest(platform=platform):
+                self.assertFalse(spine_editor_available(edition, minimum - 1))
+                self.assertTrue(spine_editor_available(edition, minimum))
+
+    def test_component_cards_are_ordered(self):
+        template = (Path(__file__).parent / "templates/printbook/cover.html").read_text(encoding="utf-8")
+        positions = [template.index(f">{label}</button>") for label in ("1. Capa frontal", "2. Lombada", "3. Contracapa")]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('data-skip-spine="{% if skip_spine_editor %}yes{% else %}no{% endif %}"', template)
 
     def test_automatic_pdf_workflow_skips_back_cover_and_spine(self):
         edition = SimpleNamespace(cover_mode="automatic_pdf", state="COVER_READY", interior_approval={}, cover_approval={}, edition_approved_at=None)
@@ -433,7 +446,7 @@ if (nodes[0].textContent !== '' || nodes[0].hidden !== true) process.exit(1);
         self.assertEqual(steps[3]["status"], "progress")
         self.assertEqual(steps[3]["status_label"], "Em edição · capa completa")
         self.assertEqual(steps[3]["url_name"], "printbook:cover")
-        self.assertEqual(steps[3]["cover_tab"], "back")
+        self.assertEqual(steps[4]["cover_tab"], "back")
 
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed to exercise the preview script")
     def test_empty_back_text_is_hidden_in_both_previews(self):

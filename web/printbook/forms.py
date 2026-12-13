@@ -525,6 +525,8 @@ class CoverDesignForm(forms.Form):
         for key, default in defaults.items():
             if data.get(key) in (None, ""):
                 data[key] = default
+        # The spine inherits the front title font, including art-only covers.
+        data["spine_font_family"] = data["front_title_font_family"]
         # A submitted blank is intentional; legacy forms without this field
         # can still use the old combined spine text.
         if "spine_title" in self.data:
