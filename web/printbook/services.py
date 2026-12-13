@@ -323,15 +323,21 @@ def workflow_steps(edition):
             {"number": "04", "label": "Preflight", "url_name": "printbook:preflight", "status": report_status[0], "status_label": report_status[1]},
             {"number": "05", "label": "Exportação", "url_name": "printbook:export", "status": "approved" if exported else "pending", "status_label": "Aprovado" if exported else "Não iniciado"},
         ]
-    return [
+    steps = [
         {"number": "01", "label": "Configuração", "url_name": "printbook:configuration", "status": configuration_status[0], "status_label": configuration_status[1]},
         {"number": "02", "label": "Miolo", "url_name": "printbook:interior", "status": interior_status[0], "status_label": interior_status[1]},
         {"number": "03", "label": "Capa", "url_name": "printbook:cover", "cover_tab": "front", "status": cover_status[0], "status_label": cover_status[1]},
-        {"number": "04", "label": "Contracapa", "url_name": "printbook:cover", "cover_tab": "back", "status": cover_status[0], "status_label": cover_status[1] + " · capa completa"},
-        {"number": "05", "label": "Lombada", "url_name": "printbook:cover", "cover_tab": "spine", "status": cover_status[0], "status_label": cover_status[1] + " · capa completa"},
-        {"number": "06", "label": "Preflight", "url_name": "printbook:preflight", "status": report_status[0], "status_label": report_status[1]},
-        {"number": "07", "label": "Exportação", "url_name": "printbook:export", "status": "approved" if exported else "pending", "status_label": "Aprovado" if exported else "Não iniciado"},
     ]
+    if not interior or spine_editor_available(edition, interior.page_count):
+        steps.append({"label": "Lombada", "url_name": "printbook:cover", "cover_tab": "spine", "status": cover_status[0], "status_label": cover_status[1] + " · capa completa"})
+    steps.extend([
+        {"label": "Contracapa", "url_name": "printbook:cover", "cover_tab": "back", "status": cover_status[0], "status_label": cover_status[1] + " · capa completa"},
+        {"label": "Preflight", "url_name": "printbook:preflight", "status": report_status[0], "status_label": report_status[1]},
+        {"label": "Exportação", "url_name": "printbook:export", "status": "approved" if exported else "pending", "status_label": "Aprovado" if exported else "Não iniciado"},
+    ])
+    for index, step in enumerate(steps, start=1):
+        step["number"] = f"{index:02d}"
+    return steps
 
 
 def guard(edition):
@@ -396,6 +402,17 @@ def spec_for(edition):
 def is_uiclap_stapled(edition, page_count):
     """UICLAP states paperback books below 60 pages are stapled without a spine."""
     return getattr(edition, "platform", None) == "uiclap" and page_count < 60
+
+
+def spine_editor_available(edition, page_count):
+    """Editorial threshold, with stricter provider rules taking precedence."""
+    if page_count < 50 or is_uiclap_stapled(edition, page_count):
+        return False
+    return not (
+        getattr(edition, "platform", None) == "amazon_kdp"
+        and getattr(edition, "binding", "paperback") == "paperback"
+        and page_count < 80
+    )
 
 
 def estimated_spine_width(edition, page_count):
@@ -893,6 +910,8 @@ def design_cover(
     spine = Decimal("0") if stapled else (spine if spine is not None else estimated_spine_width(edition, interior.page_count))
     spec = cover_spec_for(edition, interior.page_count, spine)
     geometry = CoverGeometry.from_spec(spec)
+    render_spine = spine_editor_available(edition, interior.page_count) and geometry.spine_text_allowed and geometry.spine_width_in > 0
+    spine_font_family = front_title_font_family or cover_font_family
     executable = shutil.which("lualatex")
     if not executable:
         raise ValueError("Instale LuaLaTeX para montar a capa.")
@@ -921,7 +940,7 @@ def design_cover(
             previous_key="back_image_original", profile=enhancement_profile,
             geometry=geometry, zoom=back_image_zoom,
         )
-        spine_art = None if stapled else _prepare_design_image(
+        spine_art = None if not render_spine else _prepare_design_image(
             upload=spine_image, previous=previous, root=root, prefix="SPINE_IMAGE",
             previous_key="spine_image_original", profile=enhancement_profile,
             geometry=geometry, zoom=spine_image_zoom, panel_width=geometry.spine_width_in,
@@ -1102,14 +1121,14 @@ def design_cover(
                     "message": f"O modo Ajustar da {label} pode deixar área vazia. Use Preencher ou marque a área vazia como intencional.",
                 })
         spine_copy = " · ".join(part.strip() for part in (effective_spine_title, spine_author, spine_publisher) if part and part.strip())
-        if spine_copy and not geometry.spine_text_allowed:
+        if spine_copy and not render_spine:
             design_findings.append({
                 "code": "cover.spine_text_not_allowed",
-                "severity": "WARNING" if stapled else ("BLOCKER" if (spine_title or spine_author or spine_publisher) else "WARNING"),
-                "message": "A prova grampeada não possui lombada; o texto permanece salvo, mas não será renderizado." if stapled else "Este perfil não permite texto na lombada para a paginação atual; o texto não será exportado.",
+                "severity": "WARNING",
+                "message": "Esta edição dispensa texto e arte de lombada; os dados permanecem salvos e a geometria física é preservada.",
             })
         available_spine_pt = (geometry.spine_width_in - Decimal(str(spine_edge_safe_mm)) * 2 / Decimal("25.4")) * 72
-        if spine_copy and geometry.spine_text_allowed and (available_spine_pt <= 0 or Decimal(str(spine_font_size_pt)) > available_spine_pt):
+        if spine_copy and render_spine and (available_spine_pt <= 0 or Decimal(str(spine_font_size_pt)) > available_spine_pt):
             design_findings.append({
                 "code": "cover.spine_text_width", "severity": "BLOCKER",
                 "message": "A tipografia não cabe entre as margens de segurança da lombada.",
@@ -1117,7 +1136,7 @@ def design_cover(
         estimated_length_pt = Decimal(len(spine_copy)) * Decimal(str(spine_font_size_pt)) * Decimal("0.55")
         estimated_length_pt += max(0, len(spine_copy) - 1) * Decimal(str(spine_letter_spacing_pt))
         available_length_pt = (geometry.trim_height_in - Decimal("0.50")) * 72
-        if spine_copy and geometry.spine_text_allowed and estimated_length_pt > available_length_pt:
+        if spine_copy and render_spine and estimated_length_pt > available_length_pt:
             design_findings.append({
                 "code": "cover.spine_text_length", "severity": "BLOCKER",
                 "message": "O conjunto título/autor/editora é longo demais para a altura segura da lombada.",
@@ -1187,7 +1206,7 @@ def design_cover(
                 back_text_align=back_text_align,
                 back_text_x_percent=back_text_x_percent,
                 back_text_y_percent=back_text_y_percent,
-                spine_text=spine_text,
+                spine_text=spine_text if render_spine else "",
                 background_color=background_color,
                 text_color=text_color,
                 accent_color=accent_color,
@@ -1222,9 +1241,9 @@ def design_cover(
                 spine_image_zoom=spine_image_zoom,
                 spine_image_x=spine_image_x,
                 spine_image_y=spine_image_y,
-                spine_title=spine_title,
-                spine_author=spine_author,
-                spine_publisher=spine_publisher,
+                spine_title=effective_spine_title if render_spine else "",
+                spine_author=spine_author if render_spine else "",
+                spine_publisher=spine_publisher if render_spine else "",
                 spine_font_family=spine_font_family,
                 spine_font_size_pt=spine_font_size_pt,
                 spine_font_weight=spine_font_weight,

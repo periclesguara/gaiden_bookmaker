@@ -166,8 +166,8 @@ class CoverStudioFormTests(SimpleTestCase):
 
         self.assertIn('data-save-next="front"', template)
         self.assertIn('>Salvar capa</button>', template)
-        self.assertIn('data-save-next="back"', template)
-        self.assertIn('>Salvar e seguir para Contracapa →</button>', template)
+        self.assertIn('data-save-next="{% if skip_spine_editor %}back{% else %}spine{% endif %}"', template)
+        self.assertIn('Salvar e seguir para {% if skip_spine_editor %}Contracapa{% else %}Lombada{% endif %}', template)
         self.assertIn("window.addEventListener('beforeunload'", template)
 
     def test_back_stage_can_save_in_place_without_hidden_spine_reset(self):
@@ -193,12 +193,32 @@ class CoverStudioFormTests(SimpleTestCase):
         self.assertEqual(save_fields.call_args.args[1]["spine_edge_safe_mm"], Decimal("1.6"))
         design_cover.assert_called_once()
 
+    def test_spine_font_inherits_front_title(self):
+        data = self._data()
+        data.update({"front_title_font_family": "GFS Didot", "spine_font_family": "EB Garamond"})
+        form = CoverDesignForm(data)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["spine_font_family"], "GFS Didot")
+
+    def test_front_save_preserves_valid_other_components(self):
+        data = self._data()
+        data.update({"current_stage": "front", "continue_to": "front", "back_text": "Unsaved", "spine_title": "Unsaved"})
+        request = RequestFactory().post("/printbook/6/action/design_cover/", data)
+        edition = SimpleNamespace(pk=6, cover_settings={"back_text": "Saved back", "spine_title": "Saved spine"})
+        with patch("web.printbook.views.get_object_or_404", return_value=edition), patch(
+            "web.printbook.views.services.save_cover_draft_fields"
+        ) as save_fields, patch("web.printbook.views.services.design_cover"), patch("web.printbook.views.messages.success"):
+            response = action(request, 6, "design_cover")
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(save_fields.call_args.args[1]["back_text"], "Saved back")
+        self.assertEqual(save_fields.call_args.args[1]["spine_title"], "Saved spine")
+
     def test_back_stage_exposes_separate_save_and_follow_actions(self):
         template = (Path(__file__).parent / "templates/printbook/cover.html").read_text(encoding="utf-8")
 
         self.assertIn('name="current_stage" value="front"', template)
         self.assertIn('>Salvar contracapa</button>', template)
-        self.assertIn('>Salvar e seguir para Lombada →</button>', template)
+        self.assertIn('>Salvar e seguir para Conferência →</button>', template)
 
     def test_spine_stage_can_save_in_place(self):
         data = self._data()
@@ -230,8 +250,8 @@ class CoverStudioFormTests(SimpleTestCase):
         self.assertIn("{{ design_form.spine_title.label_tag }}", template)
         self.assertIn("{{ design_form.spine_author.label_tag }}", template)
         self.assertIn('>Salvar lombada</button>', template)
-        self.assertIn('>Salvar e seguir para Montagem →</button>', template)
-        self.assertIn("Você ainda pode ajustar e salvar esta etapa", template)
+        self.assertIn('>Salvar e seguir para Contracapa →</button>', template)
+        self.assertIn("Lombada dispensada para a paginação e o perfil atuais", template)
         self.assertNotIn('data-next-tab="montage">Continuar automaticamente para Montagem →', template)
         self.assertIn("simulator.dataset.noSpine === 'yes'", template)
 
