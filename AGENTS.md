@@ -15,6 +15,35 @@ Communicate progress and handoff notes in Portuguese. Code, identifiers, commit
 messages, and technical documentation may remain in English when that is the
 existing local convention.
 
+## Owner-approved operating scope (2026-12-13)
+
+The active Gaiden editorial product has exactly three development pillars:
+**Intake, PrintBook, and Collections**. The operator's existing, working Intake
+is the reference baseline. Preserve its current data model, UI, workflow, and
+all verified Intake reservations, imports, in-progress and completed editions.
+Do not reconstruct Intake or require a final EPUB to retain a reservation.
+
+Writer is a separate system. Agents and Manual BookMaker are frozen. Preserve
+their source and historical records; do not refactor, update, execute, or
+reintegrate them. Historical MantaQuest and Wrecked Alien Machine editions
+belong outside the active catalog. Determine provenance using verified existing
+records, not a seal name, title, language, or guessed status. No automatic
+reclassification, deletion, or metadata rewrite is authorized.
+
+The active runtime must be deterministic: no Qwen, Ollama, OpenAI API, hosted
+or local LLM calls, or automatic provider fallback. Ordinary authorized
+storage/Drive operations are distinct from inference. Preserve deterministic
+chapter processing, external manuscript import, editorial formatting, EPUBCheck,
+PrintBook, and Collections. Gate isolation at integration boundaries without
+changing frozen code or the current Intake behavior. Retain historical migration
+dependencies until an independently tested safe separation exists.
+
+The target contract and release gates are in
+[docs/intake-operating-contract.md](docs/intake-operating-contract.md).
+This is the owner's architectural direction, not a claim that an old branch
+already implements it. No production deploy or merge is authorized solely by
+this document.
+
 ## Required context before changing code
 
 Before editing:
