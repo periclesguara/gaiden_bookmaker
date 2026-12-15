@@ -53,6 +53,16 @@ urlpatterns = [
         name="post_intake_workflow",
     ),
     path(
+        "editions/<int:edition_id>/production/confirm-manuscript/",
+        views.confirm_intake_manuscript,
+        name="confirm_intake_manuscript",
+    ),
+    path(
+        "editions/<int:edition_id>/production/reading-pdf/",
+        views.download_intake_pdf,
+        name="download_intake_pdf",
+    ),
+    path(
         "editions/<int:edition_id>/writer-intake-assets/",
         views.writer_intake_assets,
         name="writer_intake_assets",
