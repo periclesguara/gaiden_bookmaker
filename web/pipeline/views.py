@@ -24,6 +24,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.text import slugify
+from django.views.decorators.http import require_GET, require_POST
 
 from editorial.models import (
     Contributor,
@@ -106,6 +107,7 @@ from .services import (
     miolo_transform,
     paths,
     preflight,
+    ready_manuscript,
     refine_ordering,
     refine_qa,
     stage_policy,
@@ -1631,6 +1633,57 @@ def mark_final_build_outdated(request, build_id: int):
     return redirect("production_dashboard")
 
 
+@require_POST
+def confirm_intake_manuscript(request, edition_id: int):
+    edition = get_object_or_404(EditorialEdition, pk=edition_id)
+    if _is_writer_canonical_origin(edition):
+        raise Http404("A edição usa o fluxo canônico do Writer.")
+    try:
+        with transaction.atomic():
+            edition = EditorialEdition.objects.select_for_update().get(pk=edition_id)
+            language = utils.normalize_lang(edition.language.code)
+            template = BookEditionTemplate.objects.filter(book_code=edition.work.code, language=language).first()
+            source_info = _existing_source_info(template, edition)
+            source = ready_manuscript.imported_text_path(source_info["path"])
+            if not source:
+                raise ValueError("Selecione uma edição do Intake com fonte TXT ou Markdown disponível.")
+            already_adopted = ready_manuscript.is_adopted(edition)
+            ready_manuscript.adopt_source(edition, source)
+            if not already_adopted:
+                invalidate_premium_render(edition, "intake_manuscript_confirmed")
+            if template is None:
+                BookEditionTemplate.objects.get_or_create(
+                    book_code=edition.work.code,
+                    language=language,
+                    defaults={
+                        "title": edition.title,
+                        "author_name": edition.work.author.name,
+                        "publication_year": edition.publication_year,
+                        "source_saved_path": source_info["path"],
+                        "source_original_name": source.name,
+                    },
+                )
+            state, _ = EditionPipeline.objects.get_or_create(edition=edition)
+            if not state.final_md_at:
+                state.final_md_at = timezone.now()
+                if state.current_stage != PipelineStage.DONE:
+                    state.current_stage = PipelineStage.FINAL_MD
+                state.save(update_fields=["final_md_at", "current_stage"])
+        messages.success(request, "Miolo confirmado. Edite o front matter e adicione a capa e as figuras.")
+    except (OSError, ValueError) as exc:
+        messages.error(request, f"Falha ao confirmar o miolo: {exc}")
+    return redirect("post_intake_workflow", edition_id=edition.id)
+
+
+@require_GET
+def download_intake_pdf(request, edition_id: int):
+    edition = get_object_or_404(EditorialEdition, pk=edition_id)
+    pdf = paths.edition_build_dir(edition) / "BOOK.INTAKE.PDF"
+    if not ready_manuscript.is_adopted(edition) or not pdf.is_file() or pdf.is_symlink():
+        raise Http404("PDF de leitura ainda não gerado.")
+    return FileResponse(pdf.open("rb"), as_attachment=True, filename=pdf.name, content_type="application/pdf")
+
+
 def post_intake_workflow(request, edition_id: int):
     edition = get_object_or_404(
         EditorialEdition.objects.select_related("work__author", "language", "seal"),
@@ -1642,7 +1695,14 @@ def post_intake_workflow(request, edition_id: int):
         book_code=edition.work.code,
         language=utils.normalize_lang(edition.language.code),
     ).first()
-    if source_template is None or not _existing_source_info(source_template, edition)["path"]:
+    source_info = _existing_source_info(source_template, edition)
+    adopted = ready_manuscript.is_adopted(edition)
+    can_adopt = bool(
+        not adopted
+        and not _is_writer_canonical_origin(edition)
+        and ready_manuscript.imported_text_path(source_info["path"])
+    )
+    if not (adopted or can_adopt or (source_template and source_info["path"])):
         messages.error(request, "Selecione primeiro um arquivo confirmado pelo Intake.")
         return redirect("imported_book_list")
 
@@ -1667,8 +1727,8 @@ def post_intake_workflow(request, edition_id: int):
         .order_by("target_language")
     )
     job = next((row for row in jobs if row.target_language == selected_target), None)
-    target_base = _translate_base_language(selected_target)
-    target_edition = job.target_edition if job and job.target_edition else None
+    target_base = utils.normalize_lang(edition.language.code) if adopted else _translate_base_language(selected_target)
+    target_edition = edition if adopted else (job.target_edition if job and job.target_edition else None)
     if target_edition is None:
         target_edition = EditorialEdition.objects.filter(
             work=edition.work,
@@ -1752,8 +1812,6 @@ def post_intake_workflow(request, edition_id: int):
             or job.status == ManualTranslationJob.STATUS_COMPLETED
         )
     )
-    if writer_handoff:
-        translation_ready = True
     return render(
         request,
         "pipeline/post_intake_workflow.html",
@@ -1763,6 +1821,11 @@ def post_intake_workflow(request, edition_id: int):
             "writer_handoff": writer_handoff,
             "intake_book_code": provenance.get("intake_book_code", ""),
             "source_template": source_template,
+            "source_name": source_info["name"],
+            "can_adopt_manuscript": can_adopt,
+            "adopted_manuscript": adopted,
+            "frontmatter_ready": _editorial_required_fields_ready(target_template),
+            "intake_pdf_ready": bool(adopted and (build_dir / "BOOK.INTAKE.PDF").is_file()),
             "pipeline_state": pipeline_state,
             "normalized_path": normalized_path,
             "normalize_done": normalized_path.exists(),
@@ -1801,7 +1864,7 @@ def post_intake_workflow(request, edition_id: int):
                     ManualTranslationJob.STATUS_SPLIT_REVIEW_REQUIRED,
                 }
             ),
-            "translation_imported": translation_ready,
+            "translation_imported": translation_ready or adopted,
             "chapter_split_form": ChapterTranslationSplitForm(
                 initial={
                     "target_language": selected_target,
@@ -1819,9 +1882,12 @@ def post_intake_workflow(request, edition_id: int):
             "frontmatter_url": (
                 f"{reverse('frontmatter_template_edit', kwargs={'book_code': edition.work.code, 'language': target_base})}"
                 f"?{urlencode({'return_to': 'post_intake', 'workflow_edition_id': edition.id, 'target': selected_target})}"
-                if target_template else ""
+                if target_template or adopted else ""
             ),
-            "pre_qa_exists": writer_handoff or bool(build_dir and any(build_dir.glob("BOOK.PRE_QA*.md"))),
+            "pre_qa_exists": bool(build_dir and (
+                (adopted and paths.final_md_path(edition).is_file())
+                or any(build_dir.glob("BOOK.PRE_QA*.md"))
+            )),
             "final_md_exists": bool(build_dir and (build_dir / "BOOK.MD_FINAL").exists()),
             "epub_exists": epub_exists,
             "epub_outdated": epub_outdated,
@@ -5528,6 +5594,8 @@ def _assets_language_for_edition(edition, pipeline_state: EditionPipeline | None
 
 
 def _images_dir_for_edition(edition, pipeline_state: EditionPipeline | None) -> Path:
+    if ready_manuscript.is_adopted(edition):
+        return storage.images_dir(edition.work.code, edition.language.code)
     lang_code = _assets_language_for_edition(edition, pipeline_state)
     return (
         Path(settings.BASE_DIR).parent
@@ -5915,7 +5983,8 @@ def edition_steps(request, edition_id: int):
             book_code = edition.work.code
             lang_code = edition.language.code
             if (
-                pipeline_state
+                not ready_manuscript.is_adopted(edition)
+                and pipeline_state
                 and pipeline_state.frontmatter_locked
                 and pipeline_state.frontmatter_language
             ):
@@ -7070,6 +7139,11 @@ def run_edition_step(request, edition_id: int, step: str):
         )
         return redirect(_edition_steps_redirect_url(edition))
 
+    adopted = ready_manuscript.is_adopted(edition)
+    if adopted and step in _WRITER_CANONICAL_EDITORIAL_STEPS | {"approve_md", "preflight", "gaiden", "build"}:
+        messages.error(request, "O miolo já está confirmado. Use a prévia e as exportações do Intake.")
+        return redirect("post_intake_workflow", edition_id=edition.id)
+
     pipeline_state = EditionPipeline.objects.filter(edition=edition).first()
 
     def _redirect_after_step() -> str:
@@ -7101,6 +7175,8 @@ def run_edition_step(request, edition_id: int, step: str):
         )
 
     def _target_lang() -> str:
+        if adopted:
+            return utils.normalize_lang(edition.language.code)
         if pipeline_state and pipeline_state.frontmatter_locked and pipeline_state.frontmatter_language:
             return pipeline_state.frontmatter_language
         if pipeline_state and pipeline_state.md_language:
@@ -7114,6 +7190,8 @@ def run_edition_step(request, edition_id: int, step: str):
         return EditorialEdition.objects.get(work__code=book_code, language__code=target_lang)
 
     def _assert_block_04_ready(target_edition) -> None:
+        if ready_manuscript.is_adopted(target_edition):
+            ready_manuscript.verify_body(target_edition)
         build_dir = paths.edition_build_dir(target_edition)
         final_md_exists = (build_dir / "BOOK.MD_FINAL").exists()
         template = BookEditionTemplate.objects.filter(
@@ -7668,7 +7746,11 @@ def run_edition_step(request, edition_id: int, step: str):
         elif step == "export_pdf":
             target_edition = _target_edition()
             _assert_block_04_ready(target_edition)
-            pdf_output = kdp_mode.build_print_pdf_for_edition(target_edition)
+            pdf_output = (
+                ready_manuscript.export_pdf(target_edition)
+                if ready_manuscript.is_adopted(target_edition)
+                else kdp_mode.build_print_pdf_for_edition(target_edition)
+            )
             result = {"path": str(pdf_output)}
             pipeline_state, _ = EditionPipeline.objects.get_or_create(edition=target_edition)
             pipeline_state.editorial_changed = False

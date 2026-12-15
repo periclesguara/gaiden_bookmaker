@@ -27,7 +27,7 @@ from pipeline.models import (
     ManualTranslationJob,
     PROJECT_ROOT,
 )
-from pipeline.services import utils
+from pipeline.services import ready_manuscript, utils
 from editorial.frontmatter import (
     build_frontmatter_files,
     build_frontmatter_sections,
@@ -264,6 +264,9 @@ def _post_intake_return_context(
         if provenance.get("origin") == "writer_canonical" and provenance.get("intake_book_code"):
             workflow_edition_id = edition.id
             return_route = "writer_intake"
+
+    if workflow_edition_id is None and edition is not None and ready_manuscript.is_adopted(edition):
+        workflow_edition_id = edition.id
 
     # A direct/old frontmatter URL has no return parameters. Translation jobs are
     # the durable marker that this edition belongs to the post-Intake workflow.
@@ -722,6 +725,8 @@ def premium_epub_preview(request, edition_id: int):
         if writer_canonical:
             from pipeline.services.writer_edition_workflow import canonical_source
             source_path = canonical_source(edition)
+        if ready_manuscript.is_adopted(edition):
+            ready_manuscript.verify_body(edition)
         preview_context = build_book_preview_context(edition, source_path=source_path)
     except Exception as exc:
         messages.error(request, f"Premium EPUB render failed: {exc}")
@@ -772,6 +777,8 @@ def premium_epub_approve(request, edition_id: int):
         if (edition.work.source_provenance or {}).get("origin") == "writer_canonical":
             from pipeline.services.writer_edition_workflow import canonical_source
             source_path = canonical_source(edition)
+        if ready_manuscript.is_adopted(edition):
+            ready_manuscript.verify_body(edition)
         renderer = EditionRenderer(
             edition,
             source_path=source_path,
