@@ -370,6 +370,7 @@ class CoverStudioFormTests(SimpleTestCase):
             "title": "",
             "author": "Epicteto de Hierápolis",
             "front_title_x_percent": "63",
+            "front_title_font_size_pt": "999",
         })
         request = RequestFactory().post("/printbook/6/action/design_cover/", data)
         edition = SimpleNamespace(pk=6, cover_settings={})
@@ -412,6 +413,19 @@ class CoverStudioFormTests(SimpleTestCase):
         self.assertNotIn("cover_image", draft)
         self.assertEqual(edition.saved_fields, ["cover_settings", "updated_at"])
 
+    def test_saving_an_empty_field_replaces_the_previous_text(self):
+        class DraftEdition:
+            cover_settings = {"title": "Texto antigo", "back_text": "Sinopse antiga"}
+
+            def save(self, *, update_fields):
+                self.saved_fields = update_fields
+
+        edition = DraftEdition()
+        draft = save_cover_draft_fields(edition, {"title": "", "back_text": ""})
+
+        self.assertEqual(draft["title"], "")
+        self.assertEqual(draft["back_text"], "")
+
     def test_cover_font_catalog_uses_professional_editorial_families(self):
         values = dict(CoverDesignForm.COVER_FONTS)
 
@@ -427,14 +441,14 @@ class CoverStudioFormTests(SimpleTestCase):
         ):
             self.assertIn(field_name, CoverDesignForm.base_fields)
 
-    def test_front_text_is_required_only_when_operator_enables_it(self):
+    def test_front_text_fields_may_be_individually_empty_when_enabled(self):
         data = self._data()
         data.update({"add_front_text": "on", "title": "", "author": ""})
         form = CoverDesignForm(data=data)
 
-        self.assertFalse(form.is_valid())
-        self.assertIn("title", form.errors)
-        self.assertIn("author", form.errors)
+        self.assertTrue(form.is_valid(), form.errors.as_json())
+        self.assertEqual(form.cleaned_data["title"], "")
+        self.assertEqual(form.cleaned_data["author"], "")
 
     def test_draft_form_keeps_selected_production_profile(self):
         data = self._data()

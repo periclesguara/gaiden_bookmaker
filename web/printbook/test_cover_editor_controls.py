@@ -356,7 +356,7 @@ click(); if (form.elements.spine_rotation.value !== '-90' || changes !== 2) proc
         harness = r'''
 let direction = '90';
 const nodes = [{style: {}}, {style: {}}, {style: {}}];
-const all = () => nodes;
+const all = selector => selector === '[data-cover-spine]' ? nodes : [];
 const form = {elements: {spine_title: {}}};
 const simulator = {dataset: {spine: '0.5'}};
 const panelHeight = 9.25;
@@ -384,7 +384,7 @@ if (nodes.some(node => !node.style.transform.includes('rotate(90deg)'))) process
         script = "const spineCopy =" + template.split("    const spineCopy =", 1)[1].split("    const artOnly =", 1)[0]
         harness = r'''
 const nodes = [{style: {}}];
-const all = () => nodes;
+const all = selector => selector === '[data-cover-spine]' ? nodes : [];
 const form = {elements: {spine_title: {}}};
 const simulator = {dataset: {spine: '0.5'}};
 const panelHeight = 9.25;

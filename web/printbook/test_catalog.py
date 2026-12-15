@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from editorial.models import EditionBuild
-from web.printbook.models import PrintEdition
+from web.printbook.models import PrintEdition, TypographyProfile
 from web.printbook.services import sha
 from web.printbook import tests as build_tests
 
@@ -17,6 +17,7 @@ class DoneCatalogTests(TestCase):
     def setUp(self):
         build_tests.PrintBuildStateTests.setUp(self)
         PrintEdition.objects.all().delete()
+        self.profile, _ = TypographyProfile.objects.get_or_create(name="TeX Gyre Pagella", defaults={"font": "TeX Gyre Pagella", "license_reference": "OFL-1.1"})
         self.environment = patch.dict(os.environ, {"GAIDEN_STORAGE_ROOT": str(self.storage_root)})
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -70,7 +71,7 @@ class DoneCatalogTests(TestCase):
         self.assertEqual(self.client.post(self.url, {}).status_code, 404)
 
     def test_create_freezes_source_and_redirects_to_print_dashboard(self):
-        response = self.client.post(self.url, {"source": 999999, "name": "Paperback", "trim": "6x9", "paper": "cream", "typography": self.profile.pk, "isbn": "", "barcode_mode": "provider"})
+        response = self.client.post(self.url, {"source": 999999, "name": "Paperback", "trim": "6x9", "paper": "cream", "typography": self.profile.pk, "isbn": "", "barcode_mode": "provider", "platform": "ingramspark", "binding": "paperback", "cover_mode": "new_print_cover"})
         edition = PrintEdition.objects.get()
         self.assertRedirects(response, reverse("printbook:detail", args=[edition.pk]))
         self.assertEqual(edition.source_id, self.source.pk)
@@ -84,14 +85,14 @@ class DoneCatalogTests(TestCase):
             "paper": "cream",
             "typography": self.profile.pk,
             "isbn": "",
-            "barcode_mode": "provider",
+            "barcode_mode": "provider", "platform": "ingramspark", "binding": "paperback", "cover_mode": "new_print_cover",
         })
         edition = PrintEdition.objects.get()
         response = self.client.get(reverse("printbook:cover", args=[edition.pk]))
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "printbook/cover.html")
-        self.assertContains(response, "Confecção da capa")
-        self.assertContains(response, "Montar capa completa")
+        self.assertContains(response, "Capa")
+        self.assertContains(response, "Conferir e exportar a montagem")
 
     def test_preview_uses_separate_template_and_unchanged_epub_members(self):
         before = sha(self.epub)
@@ -107,9 +108,9 @@ class DoneCatalogTests(TestCase):
 
     def test_intake_done_row_has_printbook_action(self):
         from django.template.loader import render_to_string
-        html = render_to_string("pipeline/production_dashboard.html", {"done_rows": [{"final_build": self.source, "edition": self.source.edition}]})
+        html = render_to_string("pipeline/production_dashboard.html", {"done_author_groups": [{"rows": [{"final_build": self.source, "edition": self.source.edition}]}]})
         self.assertIn(self.url, html)
-        html = render_to_string("pipeline/production_dashboard.html", {"edited_rows": [{"edition": self.source.edition}]})
+        html = render_to_string("pipeline/production_dashboard.html", {"edited_author_groups": [{"rows": [{"edition": self.source.edition}]}]})
         self.assertNotIn(self.url, html)
 
     def test_intake_source_map_contains_only_eligible_done_builds(self):

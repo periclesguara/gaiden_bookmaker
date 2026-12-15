@@ -99,6 +99,22 @@ def _cover_stage_files(request):
     return files
 
 
+def _cover_stage_form(request, edition):
+    form = CoverDesignForm(_cover_stage_post_data(request, edition), _cover_stage_files(request))
+    # Old covers used these renderer-supported fonts. Preserve an unchanged
+    # stored value rather than blocking another component's independent save.
+    legacy_fonts = {"TeX Gyre Pagella", "TeX Gyre Termes", "TeX Gyre Schola",
+                    "TeX Gyre Bonum", "Libertinus Serif", "Noto Serif"}
+    saved = edition.cover_settings or {}
+    for name, field in form.fields.items():
+        if not name.endswith("font_family"):
+            continue
+        value = saved.get(name)
+        if value in legacy_fonts and form.data.get(name) == value:
+            field.choices = [*field.choices, (value, value)]
+    return form
+
+
 @lru_cache(maxsize=len(COVER_PREVIEW_FONTS))
 def _cover_preview_font_path(family):
     """Resolve only allowlisted system fonts used by the local cover renderer."""
@@ -582,7 +598,7 @@ def action(request, pk, action):
         elif action == "design_cover":
             requested_tab = request.POST.get("continue_to", "")
             cover_stage = _cover_stage(request.POST)
-            form = CoverDesignForm(_cover_stage_post_data(request, edition), _cover_stage_files(request))
+            form = _cover_stage_form(request, edition)
             if not form.is_valid():
                 if form.cleaned_data:
                     services.save_cover_draft_fields(edition, form.cleaned_data)
