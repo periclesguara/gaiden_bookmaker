@@ -1,16 +1,35 @@
 from types import SimpleNamespace
 from unittest.mock import patch
 from decimal import Decimal
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import RequestFactory, SimpleTestCase
 
 from web.printbook.forms import CoverDesignForm
-from web.printbook.services import estimated_spine_width, save_cover_draft_fields
+from web.printbook.services import estimated_spine_width, save_cover_draft_fields, sha, verified_build_file
 from web.printbook.views import action, preview, preview_navigation
 
 
 class PreviewNavigationTests(SimpleTestCase):
+    def test_saved_cover_image_remains_readable_from_legacy_data_root(self):
+        with TemporaryDirectory() as temporary:
+            repository = Path(temporary)
+            path = repository / "data/printbook/6/coverbuild/v0023/COVER_IMAGE.png"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b"saved-cover-image")
+            build = SimpleNamespace(
+                edition_id=6,
+                version=23,
+                _meta=SimpleNamespace(model_name="coverbuild"),
+            )
+            item = {"path": str(path), "sha256": sha(path)}
+            with patch("web.printbook.services.storage.repo_root", return_value=repository), patch(
+                "web.printbook.services.storage.storage_root", return_value=repository / "external"
+            ):
+                self.assertEqual(verified_build_file(build, item), path.resolve())
+
     def test_single_page_mode_reaches_every_page(self):
         for page in range(1, 7):
             navigation = preview_navigation("interior", page, 6, "single")
@@ -119,6 +138,21 @@ class CoverStudioFormTests(SimpleTestCase):
         self.assertTrue(response["Location"].endswith("/printbook/6/cover/?tab=back&saved=draft"))
         save_fields.assert_called_once()
         self.assertEqual(design_cover.call_args.kwargs["save_mode"], "draft")
+
+    def test_montage_save_returns_to_montage(self):
+        data = self._data()
+        data["continue_to"] = "montage"
+        request = RequestFactory().post("/printbook/6/action/design_cover/", data)
+        edition = SimpleNamespace(pk=6, cover_settings={})
+
+        with patch("web.printbook.views.get_object_or_404", return_value=edition), patch(
+            "web.printbook.views.services.save_cover_draft_fields"
+        ), patch("web.printbook.views.services.design_cover"), patch(
+            "web.printbook.views.messages.success"
+        ):
+            response = action(request, 6, "design_cover")
+
+        self.assertTrue(response["Location"].endswith("/printbook/6/cover/?tab=montage&saved=draft"))
 
     def test_hidden_future_stage_error_does_not_block_front_cover_save(self):
         data = self._data()
