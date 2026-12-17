@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import subprocess
 import tempfile
 from pathlib import Path
 
@@ -88,18 +87,8 @@ def export_pdf(edition) -> Path:
     destination = paths.edition_build_dir(edition) / "BOOK.INTAKE.PDF"
     with tempfile.TemporaryDirectory(dir=destination.parent) as staging:
         candidate = Path(staging) / destination.name
-        result = subprocess.run(
-            [
-                "pandoc", "--from=html", "--pdf-engine=lualatex",
-                "--variable=geometry:paperwidth=6in,paperheight=9in,margin=2cm",
-                "--resource-path=.", "--output", str(candidate),
-                *(str(package_dir / member) for member in manifest["spine"]),
-            ],
-            cwd=package_dir / "text",
-            capture_output=True, text=True, check=False, timeout=180,
-        )
-        if result.returncode:
-            raise ValueError(f"Falha ao gerar o PDF de leitura: {result.stderr.strip()}")
+        from .intake_pdf_layout import build_pdf
+        build_pdf(package_dir, manifest["spine"], candidate, language=edition.language.code)
         if (
             not renderer.preview_is_approved()
             or renderer.verify_render()["fingerprint"] != manifest["fingerprint"]

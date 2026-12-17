@@ -24,3 +24,24 @@ SHA-256 em `intake-ready-manuscript.json`, no diretório de build da edição.
 Se já houver um miolo de conteúdo diferente, a operação para e preserva o
 arquivo existente. Uma confirmação interrompida pode ser repetida com a mesma
 fonte. Preserve ambos os arquivos de produção ao reverter a mudança de código.
+
+## Diagramação do PDF
+
+O botão Gerar PDF usa o pacote da prévia aprovada, com diagramação própria
+para Pandoc/LuaLaTeX. O CSS do EPUB não controla o PDF. A capa ocupa a
+primeira página inteira, com recorte central mínimo quando sua proporção
+difere do formato 6 × 9 polegadas. As páginas iniciais são separadas; títulos
+dos documentos HTML não são usados como uma folha de rosto automática.
+
+As aberturas ilustradas têm página própria, com título e imagem centralizados;
+o texto começa na página seguinte. Cada seção começa na próxima página disponível,
+par ou ímpar, sem inserir versos vazios. O perfil usa fonte de 11 pontos,
+margens espelhadas e imagens proporcionais sem flutuação ou legendas automáticas.
+Fim fica sozinho na última página. Esse padrão segue a edição gratuita RinoBooks
+usada como referência, sem fixar uma contagem de páginas para outros livros.
+
+Quando o copyright aprovado identifica explicitamente RinoBooks e “Edição digital
+gratuita”, o PDF inclui marca-d’água clara e rodapé de distribuição gratuita.
+Outras edições não recebem esses avisos. A capa não recebe rodapé nem marca-d’água.
+Os textos cadastrados, incluindo eventuais indicações de teste, são preservados;
+a diagramação não altera o front matter aprovado nem o manuscrito.
