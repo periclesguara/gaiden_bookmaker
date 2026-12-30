@@ -51,9 +51,7 @@ INSTALLED_APPS = [
     "editorial",
     "pipeline",
     "web.author_studio.apps.AuthorStudioConfig",
-    "web.writer.apps.WriterConfig",
     "web.intake.apps.IntakeConfig",
-    "web.manual_ai.apps.ManualAIConfig",
     "web.finalized_projects.apps.FinalizedProjectsConfig",
     "web.printbook.apps.PrintBookConfig",
 ]
