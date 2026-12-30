@@ -78,8 +78,32 @@ def adopt_source(edition, source: Path) -> None:
     _publish_immutable(_receipt_path(edition), json.dumps(receipt).encode("utf-8"))
 
 
+def verified_pdf_path(edition) -> Path | None:
+    destination = paths.edition_build_dir(edition) / "BOOK.INTAKE.PDF"
+    receipt_path = destination.with_name("intake-reading-pdf.json")
+    try:
+        if destination.is_symlink() or receipt_path.is_symlink():
+            return None
+        verify_body(edition)
+        renderer = EditionRenderer(edition)
+        if not renderer.preview_is_approved():
+            return None
+        manifest = renderer.verify_render()
+        receipt = json.loads(receipt_path.read_bytes())
+        if (
+            receipt["edition_id"] == edition.pk
+            and receipt["fingerprint"] == manifest["fingerprint"]
+            and receipt["sha256"] == hashlib.sha256(destination.read_bytes()).hexdigest()
+        ):
+            return destination
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
 def export_pdf(edition) -> Path:
     """Build a reading PDF from the same front matter and figures as the preview."""
+    verify_body(edition)
     renderer = EditionRenderer(edition)
     if not renderer.preview_is_approved():
         raise ValueError("Aprove a prévia com a capa antes de gerar o PDF.")
@@ -105,5 +129,13 @@ def export_pdf(edition) -> Path:
             or renderer.verify_render()["fingerprint"] != manifest["fingerprint"]
         ):
             raise ValueError("A prévia mudou durante a geração. Aprove a versão atual e tente novamente.")
+        verify_body(edition)
+        receipt = Path(staging) / "intake-reading-pdf.json"
+        receipt.write_text(json.dumps({
+            "edition_id": edition.pk,
+            "fingerprint": manifest["fingerprint"],
+            "sha256": hashlib.sha256(candidate.read_bytes()).hexdigest(),
+        }), encoding="utf-8")
         os.replace(candidate, destination)
+        os.replace(receipt, destination.with_name(receipt.name))
     return destination

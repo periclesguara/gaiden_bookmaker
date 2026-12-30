@@ -1678,9 +1678,9 @@ def confirm_intake_manuscript(request, edition_id: int):
 @require_GET
 def download_intake_pdf(request, edition_id: int):
     edition = get_object_or_404(EditorialEdition, pk=edition_id)
-    pdf = paths.edition_build_dir(edition) / "BOOK.INTAKE.PDF"
-    if not ready_manuscript.is_adopted(edition) or not pdf.is_file() or pdf.is_symlink():
-        raise Http404("PDF de leitura ainda não gerado.")
+    pdf = ready_manuscript.verified_pdf_path(edition)
+    if pdf is None:
+        raise Http404("PDF de leitura ausente ou desatualizado. Aprove a prévia atual e gere o PDF novamente.")
     return FileResponse(pdf.open("rb"), as_attachment=True, filename=pdf.name, content_type="application/pdf")
 
 
@@ -1825,7 +1825,7 @@ def post_intake_workflow(request, edition_id: int):
             "can_adopt_manuscript": can_adopt,
             "adopted_manuscript": adopted,
             "frontmatter_ready": _editorial_required_fields_ready(target_template),
-            "intake_pdf_ready": bool(adopted and (build_dir / "BOOK.INTAKE.PDF").is_file()),
+            "intake_pdf_ready": bool(adopted and ready_manuscript.verified_pdf_path(edition)),
             "pipeline_state": pipeline_state,
             "normalized_path": normalized_path,
             "normalize_done": normalized_path.exists(),
