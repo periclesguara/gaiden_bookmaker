@@ -85,7 +85,7 @@ jobs:
           import sys
 
           sys.path.insert(0, "web")
-          os.environ.setdefault("DJANGO_SETTINGS_MODULE", "gaiden_portal.settings")
+          os.environ.setdefault("DJANGO_SETTINGS_MODULE", "gaiden_portal.settings_legacy_tests")
 
           import django
           django.setup()
@@ -99,7 +99,12 @@ jobs:
               raise SystemExit("Django test baseline fell below 20 tests")
           PY
 
-      - name: Run tests
+      - name: Active Intake and PrintBook isolation
+        run: python web/manage.py test gaiden_portal.test_active_isolation --noinput --verbosity 2
+
+      - name: Run protected historical tests
+        env:
+          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_legacy_tests
         run: python web/manage.py test editorial pipeline web.writer.tests printbook --noinput --verbosity 2
 
       - name: Audit Python dependencies

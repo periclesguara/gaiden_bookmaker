@@ -25,6 +25,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      DJANGO_SECRET_KEY: ci-only-django-secret-not-used-outside-actions
       PGHOST: 127.0.0.1
       PGPORT: 5432
       PGDATABASE: gaiden
@@ -62,7 +63,7 @@ jobs:
         run: python -m compileall -q gaiden web scripts
       - name: Intake, Writer, Dashboard, final build and security tests
         env:
-          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_ci
+          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_legacy_ci
         run: >-
           python web/manage.py test
           pipeline.test_drive_intake
@@ -72,15 +73,15 @@ jobs:
           --noinput
       - name: Premium EPUB tests
         env:
-          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_ci
+          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_legacy_ci
         run: python web/manage.py test editorial.test_premium_epub --noinput
       - name: Collections tests
         env:
-          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_ci
+          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_legacy_ci
         run: python web/manage.py test collections_module.tests --noinput
       - name: Manual AI routing tests
         env:
-          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_ci
+          DJANGO_SETTINGS_MODULE: gaiden_portal.settings_legacy_ci
         run: >-
           python web/manage.py test
           pipeline.tests.TranslateAgentRoutingTests

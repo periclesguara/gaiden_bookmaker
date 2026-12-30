@@ -7,11 +7,16 @@ Gaiden has two deliberate layers:
 - `gaiden/` contains reusable editorial processing code and command-line tools;
 - `web/` contains the Django operator application.
 
-The Django project is `web/gaiden_portal` and installs two first-party apps:
+The Django project is `web/gaiden_portal` and installs the active first-party apps, including:
 
 - `editorial`: canonical works, editions, contributors, metadata, frontmatter,
   and editorial artifacts;
+- `intake` and `printbook`: active digital intake and print production;
+- `collections_module` and `finalized_projects`: collections and final-build projection;
+- `author_studio`: existing legacy catalog/schema compatibility (unchanged);
 - `pipeline`: jobs, runs, source selection, build paths, and operator flows.
+
+Writer and Manual Bookmaker are not installed or routed in active settings. The historical test profiles are not deployment configurations. Existing Writer-origin editorial copies remain readable in Intake without loading Writer. See the [isolation audit](audits/intake-printbook-isolation.md).
 
 Reusable business logic belongs in service modules. Views should coordinate
 HTTP input and output rather than implement filesystem or editorial rules.
@@ -52,9 +57,9 @@ digest intact and does not pass through Normalize, Heading Cleaner, chapter
 split, translation, export, or import. Backend guards redirect direct
 transformation requests to the dedicated Intake lane.
 
-### Closed Writer to Intake handoff
+### Historical closed Writer to Intake handoff (not exposed in active settings)
 
-For a `CLOSED` Writer project with a canonical revision, the Writer detail page
+The following describes the frozen interface, retained for historical tests only. New manuscripts enter through Intake; the active URL configuration does not register Writer. For a `CLOSED` Writer project with a canonical revision, the Writer detail page
 offers the explicit **Prosseguir para Intake** action. The operator supplies
 the required author credit and publisher/imprint; no author is inferred from
 the manuscript.  The bridge validates the project state, revision ownership,
@@ -245,7 +250,7 @@ administrator-provisioned validator supplies hash-bound PDF/X, ICC, image,
 page-box, safe-area, template, barcode, and font-license evidence. Missing or
 incomplete evidence is a release blocker, never a simulated pass.
 
-### Writer engine and canonical Intake handoff
+### Historical Writer engine and canonical Intake handoff (frozen)
 
 `gaiden/writer_engine/` is a reusable, UI-independent draft-generation layer.
 It owns deterministic corpus discovery and chunking, vector-index serialization,
@@ -312,12 +317,12 @@ Migration repair, runtime-data cleanup, compatibility-code retirement, and
 feature integration are separate review units. Persistent data is never
 deleted merely to make model state match source code.
 
-### Read-only Intake and Writer library navigation
+### Read-only Intake catalog and historical Writer library navigation
 
 `web.intake.services.catalog` projects registered sources and existing editorial
 editions into one row per Work for the `/intake/` landing page. PDF and explicitly
 classified reference material stays in the Writer library rather than the
-book-title catalog. `web.writer.services.library` exposes IntakeBatch/IntakeItem
+book-title catalog. In the historical profile only, `web.writer.services.library` exposes IntakeBatch/IntakeItem
 relationships and all local source-root file formats without copying,
 registering, normalizing or downloading files. An optional Writer metadata
 browser uses bounded read-only Drive listings within the inbox/imported roots.

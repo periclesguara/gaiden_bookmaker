@@ -4,7 +4,7 @@
 <style>
 body{margin:0;background:#f4f1ec;color:#20272a;font:15px/1.5 system-ui,sans-serif}.container{width:min(1180px,calc(100% - 30px));margin:24px auto 50px}.card{background:#fff;border:1px solid #d9d2c8;border-radius:14px;padding:22px;margin-bottom:18px}h1,h2{font-family:Georgia,serif;margin-top:0}.muted{color:#667074}.actions{display:flex;gap:10px;flex-wrap:wrap}.btn,button{display:inline-flex;padding:9px 14px;border:0;border-radius:999px;background:#a84628;color:#fff;text-decoration:none;font-weight:800;cursor:pointer}.btn.secondary{background:#fff;color:#20272a;border:1px solid #d9d2c8}input[type=file]{max-width:100%;padding:9px;border:1px solid #d9d2c8;border-radius:8px}.messages{list-style:none;padding:0}.messages li{background:#fff;border:1px solid #d9d2c8;padding:10px;margin-bottom:8px;border-radius:8px}
 </style></head><body><main class="container">
-  <nav class="actions"><a class="btn secondary" href="{% url 'imported_book_list' %}">← Intake</a><a class="btn secondary" href="{% url 'writer:home' %}">Writer</a></nav>
+  <nav class="actions"><a class="btn secondary" href="{% url 'imported_book_list' %}">← Intake</a>{% url 'writer:home' as legacy_writer_url %}{% if legacy_writer_url %}<a class="btn secondary" href="{{ legacy_writer_url }}">Writer</a>{% endif %}</nav>
   {% if messages %}<ul class="messages">{% for message in messages %}<li>{{ message }}</li>{% endfor %}</ul>{% endif %}
   <h1>Edition Mode · {{ edition.work.title }}</h1>
   <p>Registro {{ intake_book_code }} · miolo canônico do Writer · {{ edition.language.name }}</p>

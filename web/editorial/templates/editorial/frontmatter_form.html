@@ -50,7 +50,7 @@
   {% url 'book_edition_new' as nav_home_url %}
   {% if edition_source == 'writer' %}
     <nav class="actions" aria-label="Edition Mode">
-      <a href="{% url 'writer:home' %}">Writer</a>
+      {% url 'writer:home' as legacy_writer_url %}{% if legacy_writer_url %}<a href="{{ legacy_writer_url }}">Writer</a>{% endif %}
       <strong>FRONTMATTER</strong>
       <a href="{{ post_intake_return_url }}#figures">FIGURES</a>
       <a href="{{ post_intake_return_url }}#assembly">ASSEMBLY</a>

@@ -108,7 +108,7 @@
     <p>Resumo por edicao com status das etapas.</p>
     <nav class="actions" aria-label="Navegação principal">
       <a class="secondary" href="{% url 'root' %}">← Página inicial</a>
-      <a class="secondary" href="{% url 'writer:home' %}">Writer</a>
+      {% url 'writer:home' as legacy_writer_url %}{% if legacy_writer_url %}<a class="secondary" href="{{ legacy_writer_url }}">Writer</a>{% endif %}
       <a href="{% url 'book_edition_list' %}">Edições</a>
     </nav>
   </header>

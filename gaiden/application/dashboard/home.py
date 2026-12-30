@@ -1,15 +1,11 @@
 from collections_module.models import Collection
-from editorial.models import Edition
 from gaiden.application.builds.finalized_projects import finalized_project_builds
 from pipeline.models import IntakeItem
-from web.writer.models import Manuscript
 from web.printbook.models import PrintEdition
 
 
 def home_projection() -> dict:
     finalized = finalized_project_builds()
-    finalized_edition_ids = {build.edition_id for build in finalized}
-    total_editions = Edition.objects.count()
     cards = [
         {
             "key": "printbook", "title": "04 · PrintBook",
@@ -34,24 +30,6 @@ def home_projection() -> dict:
             "status": "Collection projects",
             "route": "collection_new",
             "action": "Open Collections",
-        },
-        {
-            "key": "manual",
-            "title": "Bookmaker — Manual / AI",
-            "description": "Run Translate, Refine, Polish and manual editorial production.",
-            "count": max(total_editions - len(finalized_edition_ids), 0),
-            "status": "Editions available for production",
-            "route": "manual_ai:home",
-            "action": "Open Bookmaker",
-        },
-        {
-            "key": "writer",
-            "title": "Writer",
-            "description": "Write, compare, approve and explicitly promote immutable manuscript versions.",
-            "count": Manuscript.objects.count(),
-            "status": "Manuscripts",
-            "route": "writer:home",
-            "action": "Open Writer",
         },
         {
             "key": "finalized",
