@@ -30,6 +30,7 @@ class ReadyPdfIntegrityTests(TestCase):
             "fingerprint": "approved-preview",
             "sha256": hashlib.sha256(self.pdf.read_bytes()).hexdigest(),
         }))
+        (self.root / "intake-ready-manuscript.json").write_text("{}")
 
     def test_current_pdf_is_available(self):
         self.assertEqual(ready_manuscript.verified_pdf_path(self.edition), self.pdf)
