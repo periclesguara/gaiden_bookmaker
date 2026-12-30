@@ -350,14 +350,12 @@ def guard(edition):
         raise ValueError("Fonte editorial alterada ou aprovação inválida. Crie uma nova edição a partir da fonte final aprovada.")
     for model in (InteriorBuild, CoverBuild, PreflightReport, PrintExport):
         for build in model.objects.filter(edition=edition, status="READY"):
-            malformed = any(
-                not isinstance(item, dict)
-                or not item.get("path")
-                or not item.get("sha256")
-                or not Path(item["path"]).is_file()
-                or sha(item["path"]) != item["sha256"]
-                for item in build.files.values()
-            )
+            malformed = False
+            try:
+                for item in build.files.values():
+                    verified_build_file(build, item)
+            except (OSError, ValueError, TypeError):
+                malformed = True
             expected_snapshot = snapshot(edition)
             recorded_snapshot = dict(build.snapshot or {})
             if (

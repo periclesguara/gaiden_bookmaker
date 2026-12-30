@@ -86,8 +86,10 @@ class PrintBuildStateTests(TestCase):
             page_count=2,
         )
 
-    def _record(self, name, content=b"artifact"):
-        path = self.storage_root / name
+    def _record(self, build, name, content=b"artifact"):
+        with patch.dict(os.environ, {"GAIDEN_STORAGE_ROOT": str(self.storage_root)}):
+            path = root_for(build) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         return {"path": str(path), "sha256": sha(path)}
 
@@ -97,7 +99,7 @@ class PrintBuildStateTests(TestCase):
         # cached on the freshly-created related object.
         self.edition.refresh_from_db()
         interior = self._interior()
-        interior.files = {"pdf": self._record("INTERIOR.pdf", b"%PDF-approved")}
+        interior.files = {"pdf": self._record(interior, "INTERIOR.pdf", b"%PDF-approved")}
         interior.save(update_fields=["files"])
 
         with patch.dict(os.environ, {"GAIDEN_STORAGE_ROOT": str(self.storage_root)}), patch.object(
@@ -429,48 +431,41 @@ class PrintBuildStateTests(TestCase):
         self.assertEqual(output.read_bytes(), b"PNG")
 
     def test_successful_export_packages_current_artifacts_without_host_paths(self):
-        artifacts = self.storage_root / "approved"
-        artifacts.mkdir()
-        interior_pdf = artifacts / "INTERIOR.pdf"
-        interior_tex = artifacts / "INTERIOR.tex"
-        cover_pdf = artifacts / "COVER.pdf"
-        template_pdf = artifacts / "OFFICIAL_TEMPLATE.pdf"
-        report_json = artifacts / "preflight.json"
-        for path, content in (
-            (interior_pdf, b"%PDF-interior"),
-            (interior_tex, b"approved tex"),
-            (cover_pdf, b"%PDF-cover"),
-            (template_pdf, b"%PDF-template"),
-            (report_json, b"{}"),
-        ):
-            path.write_bytes(content)
-        file_record = lambda path: {"path": str(path), "sha256": sha(path)}
         interior = InteriorBuild.objects.create(
             edition=self.edition,
             version=1,
             status="READY",
             snapshot=snapshot(self.edition),
             page_count=2,
-            files={"pdf": file_record(interior_pdf), "tex": file_record(interior_tex)},
         )
+        interior.files = {
+            "pdf": self._record(interior, "INTERIOR.pdf", b"%PDF-interior"),
+            "tex": self._record(interior, "INTERIOR.tex", b"approved tex"),
+        }
+        interior.save(update_fields=["files"])
         cover = CoverBuild.objects.create(
             edition=self.edition,
             version=1,
             status="READY",
             snapshot=snapshot(self.edition),
             interior=interior,
-            files={"pdf": file_record(cover_pdf), "template": file_record(template_pdf)},
         )
-        PreflightReport.objects.create(
+        cover.files = {
+            "pdf": self._record(cover, "COVER.pdf", b"%PDF-cover"),
+            "template": self._record(cover, "OFFICIAL_TEMPLATE.pdf", b"%PDF-template"),
+        }
+        cover.save(update_fields=["files"])
+        report = PreflightReport.objects.create(
             edition=self.edition,
             version=1,
             status="READY",
             snapshot=snapshot(self.edition),
             interior=interior,
             cover=cover,
-            files={"report": file_record(report_json)},
             findings=[{"code": "all", "severity": "INFO", "message": "verified"}],
         )
+        report.files = {"report": self._record(report, "preflight.json", b"{}")}
+        report.save(update_fields=["files"])
         self.edition.state = PrintEdition.State.PRINT_READY
         self.edition.edition_approved_at = timezone.now()
         self.edition.save(update_fields=["state", "edition_approved_at"])
